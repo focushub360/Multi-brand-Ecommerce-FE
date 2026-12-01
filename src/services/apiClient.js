@@ -8,7 +8,10 @@
  * ==============================================================================
  */
 
-const rawBaseUrl = import.meta.env.VITE_API_URL || 'https://multi-brand-ecommerce-be.onrender.com/api/v1';
+const defaultApiBaseUrl = import.meta.env.DEV
+  ? '/api/v1'
+  : 'https://multi-brand-ecommerce-be.onrender.com/api/v1';
+const rawBaseUrl = import.meta.env.VITE_API_URL || defaultApiBaseUrl;
 const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 
 // Unified token storage keys
@@ -24,17 +27,6 @@ export function getAuthToken(targetEndpoint = '') {
     const ep = String(targetEndpoint || '').toLowerCase();
     const pathname = typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '';
 
-    // If endpoint or current page is dealer-related, prioritize dealer token
-    if (ep.includes('/dealer') || (!ep.includes('/admin') && !ep.includes('/my-orders') && pathname.startsWith('/dealer'))) {
-      const dealerToken = localStorage.getItem('grove_dealer_token');
-      if (dealerToken) return dealerToken;
-      const dealer = localStorage.getItem('grove_dealer_user');
-      if (dealer) {
-        const parsed = JSON.parse(dealer);
-        if (parsed.token) return parsed.token;
-      }
-    }
-
     // If endpoint or current page is admin-related, prioritize admin token
     if (ep.includes('/admin') || (!ep.includes('/dealer') && !ep.includes('/my-orders') && pathname.startsWith('/admin'))) {
       const adminToken = localStorage.getItem('grove_admin_token');
@@ -42,6 +34,17 @@ export function getAuthToken(targetEndpoint = '') {
       const admin = localStorage.getItem('grove_admin_user');
       if (admin) {
         const parsed = JSON.parse(admin);
+        if (parsed.token) return parsed.token;
+      }
+    }
+
+    // Check admin endpoints before dealer endpoints because `/admin/dealers` matches both.
+    if (ep.includes('/dealer') || (!ep.includes('/admin') && !ep.includes('/my-orders') && pathname.startsWith('/dealer'))) {
+      const dealerToken = localStorage.getItem('grove_dealer_token');
+      if (dealerToken) return dealerToken;
+      const dealer = localStorage.getItem('grove_dealer_user');
+      if (dealer) {
+        const parsed = JSON.parse(dealer);
         if (parsed.token) return parsed.token;
       }
     }
@@ -128,6 +131,89 @@ function buildQueryString(params = {}) {
 
 let refreshPromise = null;
 
+function getAuthRole(targetEndpoint) {
+  const endpoint = String(targetEndpoint || '').toLowerCase();
+  const pathname = typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '';
+
+  if (endpoint.includes('/admin') || pathname.startsWith('/admin')) return 'admin';
+  if (endpoint.includes('/dealer') || pathname.startsWith('/dealer')) return 'dealer';
+  if (
+    endpoint.includes('/my-orders') ||
+    endpoint.includes('/cart') ||
+    pathname.startsWith('/account')
+  ) {
+    return 'customer';
+  }
+
+  return null;
+}
+
+function updateStoredSessionToken(role, token) {
+  const sessionKey = {
+    admin: 'grove_admin_user',
+    dealer: 'grove_dealer_user',
+    customer: 'grove_current_user'
+  }[role];
+  if (!sessionKey) return;
+
+  const rawSession = localStorage.getItem(sessionKey);
+  if (!rawSession) return;
+
+  try {
+    const session = JSON.parse(rawSession);
+    session.token = token;
+    localStorage.setItem(sessionKey, JSON.stringify(session));
+  } catch (error) {
+    console.warn(`Could not update ${role} session token:`, error);
+  }
+}
+
+async function refreshAccessToken(endpoint, failedToken) {
+  const refreshUnderLock = async () => {
+    const currentToken = getAuthToken(endpoint);
+    if (currentToken && currentToken !== failedToken) return currentToken;
+
+    const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+    const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh-token`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        refreshToken: storedRefreshToken || undefined
+      })
+    });
+
+    const refreshJson = await refreshRes.json().catch(() => null);
+    if (!refreshRes.ok) {
+      throw new Error(refreshJson?.message || 'Token refresh failed');
+    }
+
+    const newAccessToken = refreshJson?.data?.accessToken;
+    if (!newAccessToken) {
+      throw new Error('No access token returned');
+    }
+
+    const authRole = getAuthRole(endpoint);
+    setAuthToken(newAccessToken, authRole);
+    updateStoredSessionToken(authRole, newAccessToken);
+
+    if (refreshJson?.data?.refreshToken) {
+      localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshJson.data.refreshToken);
+    }
+
+    return newAccessToken;
+  };
+
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    return navigator.locks.request('grove-auth-refresh', refreshUnderLock);
+  }
+
+  return refreshUnderLock();
+}
+
 /**
  * Core HTTP Request Dispatcher
  */
@@ -189,6 +275,7 @@ async function request(endpoint, options = {}) {
     // Handle expired access token
     if (
       res.status === 401 &&
+      token &&
       !skipAuth &&
       !_retry &&
       !endpoint.includes('/auth/login') &&
@@ -196,68 +283,7 @@ async function request(endpoint, options = {}) {
     ) {
       try {
         if (!refreshPromise) {
-          refreshPromise = (async () => {
-            const storedRefreshToken = localStorage.getItem(
-              REFRESH_TOKEN_STORAGE_KEY
-            );
-
-            const refreshRes = await fetch(
-              `${API_BASE_URL}/auth/refresh-token`,
-              {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Accept: 'application/json'
-                },
-                credentials: 'include',
-                body: JSON.stringify({
-                  refreshToken: storedRefreshToken || undefined
-                })
-              }
-            );
-
-            const refreshJson = await refreshRes.json().catch(() => null);
-
-            if (!refreshRes.ok) {
-              throw new Error(
-                refreshJson?.message || 'Token refresh failed'
-              );
-            }
-
-            const newAccessToken = refreshJson?.data?.accessToken;
-
-            if (!newAccessToken) {
-              throw new Error('No access token returned');
-            }
-
-            setAuthToken(newAccessToken);
-
-            if (refreshJson?.data?.refreshToken) {
-              localStorage.setItem(
-                REFRESH_TOKEN_STORAGE_KEY,
-                refreshJson.data.refreshToken
-              );
-            }
-
-            // Update stored customer session if present
-            const rawCustomer = localStorage.getItem('grove_current_user');
-
-            if (rawCustomer) {
-              try {
-                const customer = JSON.parse(rawCustomer);
-                customer.token = newAccessToken;
-
-                localStorage.setItem(
-                  'grove_current_user',
-                  JSON.stringify(customer)
-                );
-              } catch (error) {
-                console.warn('Could not update customer session:', error);
-              }
-            }
-
-            return newAccessToken;
-          })();
+          refreshPromise = refreshAccessToken(endpoint, token);
         }
 
         const freshToken = await refreshPromise;
@@ -274,10 +300,12 @@ async function request(endpoint, options = {}) {
         console.error('GROVE TOKEN REFRESH ERROR:', refreshError);
 
         clearAuthToken();
-        localStorage.removeItem('grove_current_user');
+        ['grove_current_user', 'grove_dealer_user', 'grove_admin_user']
+          .forEach((key) => localStorage.removeItem(key));
 
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('grove_auth_changed'));
+          window.dispatchEvent(new Event('grove_admin_auth_changed'));
         }
 
         throw refreshError;

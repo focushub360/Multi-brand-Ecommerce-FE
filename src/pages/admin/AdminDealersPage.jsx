@@ -151,8 +151,8 @@ export default function AdminDealersPage() {
   const handleApproveKYC = async (id, e) => {
     if (e) e.stopPropagation();
     try {
-      await adminApi.approveDealer(id, { notes: 'Approved via Super Admin Review' });
-      showToast('Dealer application accepted! Credentials sent to dealer for KYC onboarding.');
+      const result = await adminApi.approveDealer(id, { notes: 'Approved via Super Admin Review' });
+      showToast(result?.message || 'Dealer application approved.');
       await loadDealers();
       setIsDetailOpen(false);
     } catch (err) {
