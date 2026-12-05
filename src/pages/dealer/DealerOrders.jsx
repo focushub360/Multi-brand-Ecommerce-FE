@@ -15,20 +15,29 @@ import {
   CornerDownLeft
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
-import { getDealerOrders, syncDealerDataFromApi } from '../../services/dealerService';
+import DealerPageHeader from '../../components/dealer/DealerPageHeader';
+import { getDealerOrders, syncDealerDataFromApi, getDealerStoreSettings } from '../../services/dealerService';
 import { getActiveDealerId } from '../../utils/auth';
+import { dealerApi } from '../../services/apiClient';
 
 export default function DealerOrders() {
   const [orders, setOrders] = useState([]);
+  const [isStoreOpen, setIsStoreOpen] = useState(() => {
+    const s = getDealerStoreSettings(getActiveDealerId());
+    return s?.isOpen !== false && s?.storeOpen !== false;
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('All Orders');
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
 
   const loadOrders = () => {
     const activeId = getActiveDealerId();
     setOrders(getDealerOrders(activeId));
+    const s = getDealerStoreSettings(activeId);
+    setIsStoreOpen(s?.isOpen !== false && s?.storeOpen !== false);
   };
 
   useEffect(() => {
@@ -39,6 +48,15 @@ export default function DealerOrders() {
     syncDealerDataFromApi(activeId).then(() => {
       loadOrders();
     }).catch(() => {});
+
+    dealerApi.getProfile()
+      .then((res) => {
+        const profile = res?.dealer || res?.data || res;
+        if (profile?.lastOrdersSyncedAt) {
+          setLastSyncedAt(new Date(profile.lastOrdersSyncedAt));
+        }
+      })
+      .catch(() => {});
 
     const handleUpdate = () => {
       loadOrders();
@@ -61,13 +79,20 @@ export default function DealerOrders() {
     };
   }, []);
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setIsRefreshing(true);
     const activeId = getActiveDealerId();
-    syncDealerDataFromApi(activeId).finally(() => {
+    try {
+      await syncDealerDataFromApi(activeId, true);
       loadOrders();
+      const syncRes = await dealerApi.recordSync('orders');
+      const persisted = syncRes?.lastOrdersSyncedAt || syncRes?.data?.lastOrdersSyncedAt;
+      setLastSyncedAt(persisted ? new Date(persisted) : new Date());
+    } catch {
+      setLastSyncedAt(new Date());
+    } finally {
       setIsRefreshing(false);
-    });
+    }
   };
 
   // Reset to page 1 whenever filters change
@@ -84,7 +109,14 @@ export default function DealerOrders() {
     { name: 'Out for Delivery', count: orders.filter(o => o.orderStatus === 'Out for Delivery').length },
     { name: 'Delivered', count: orders.filter(o => o.orderStatus === 'Delivered').length },
     { name: 'Cancelled', count: orders.filter(o => o.orderStatus === 'Cancelled').length },
-    { name: 'Returns', count: orders.filter(o => o.orderStatus === 'Returns').length },
+    {
+      name: 'Returns',
+      count: orders.filter(
+        (o) =>
+          ['Return Requested', 'Return Approved', 'Return Rejected', 'Return Completed', 'Returns'].includes(o.orderStatus) ||
+          (o.items || []).some((i) => i.returnStatus && i.returnStatus !== 'None')
+      ).length
+    },
   ], [orders]);
 
   const filteredOrders = useMemo(() => {
@@ -130,8 +162,15 @@ export default function DealerOrders() {
       }
 
       // Tab filter: if specifically searching an order ID, show it even if on a different tab
-      if (!matchesId && activeTab !== 'All Orders' && order.orderStatus !== activeTab) {
-        return false;
+      if (!matchesId && activeTab !== 'All Orders') {
+        if (activeTab === 'Returns') {
+          const isReturnOrder =
+            ['Return Requested', 'Return Approved', 'Return Rejected', 'Return Completed', 'Returns'].includes(order.orderStatus) ||
+            (order.items || []).some((i) => i.returnStatus && i.returnStatus !== 'None');
+          if (!isReturnOrder) return false;
+        } else if (order.orderStatus !== activeTab) {
+          return false;
+        }
       }
 
       return true;
@@ -154,39 +193,40 @@ export default function DealerOrders() {
 
   return (
     <DealerLayout>
-      <div className="flex flex-col w-full gap-6 max-w-7xl mx-auto">
-        {/* Page Header & Quick Actions */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#717973]">
-              <Link to="/dealer/dashboard" className="hover:text-[#012D1D] transition-colors">Home</Link>
-              <ChevronRight className="w-3.5 h-3.5" />
-              <span className="text-[#151D18] font-bold">Orders</span>
+      <div className="flex flex-col w-full gap-6 max-w-7xl">
+        <DealerPageHeader
+          title="Orders"
+          subtitle="Manage, fulfill, and track orders across your store catalog."
+          actions={
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {lastSyncedAt && (
+                <span className="text-[11px] font-medium text-[#5A655E] bg-white border border-[#DDE3DE] px-2.5 py-1.5 rounded-xl tabular-nums">
+                  Last synced {lastSyncedAt.toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                </span>
+              )}
+              <button
+                onClick={handleRefresh}
+                disabled={isRefreshing}
+                className="h-10 px-4 rounded-xl border border-[#DDE3DE] bg-white hover:bg-[#F6F8F6] text-[#0F1F18] text-xs sm:text-sm font-semibold transition-colors flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-50"
+                type="button"
+              >
+                <RotateCcw className={`w-4 h-4 text-[#0A3325] ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span>{isRefreshing ? 'Syncing...' : 'Live Sync'}</span>
+              </button>
             </div>
-            <div className="flex items-center gap-3 mt-0.5">
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#012D1D] tracking-tight">
-                Orders
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#AEEECB] text-[#0E5138] font-mono text-xs font-bold">
-                {orders.length} Orders
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-[#414844]">
-              Manage, fulfill, and track high-value B2B orders across agricultural, automotive, and electronics channels.
-            </p>
-          </div>
+          }
+        />
 
-          <div className="flex items-center gap-2.5 shrink-0 self-start md:self-auto">
-            <button
-              onClick={handleRefresh}
-              className="h-10 px-4 rounded-xl border border-[#C1C8C2]/60 bg-white hover:bg-[#EDF6ED] text-[#012D1D] text-xs sm:text-sm font-semibold transition-colors flex items-center gap-2 shadow-2xs cursor-pointer active:scale-95"
-              type="button"
-            >
-              <RotateCcw className={`w-4 h-4 text-[#012D1D] ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>{isRefreshing ? 'Updating...' : 'Refresh'}</span>
-            </button>
+        {!isStoreOpen && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span>
+              <strong>Store Status is OFF:</strong> Order processing is paused while Accepting Orders is turned off.
+            </span>
+            <Link to="/dealer/store-settings" className="font-bold text-amber-950 underline hover:opacity-80 shrink-0">
+              Turn Store ON &rarr;
+            </Link>
           </div>
-        </div>
+        )}
 
         {/* Operational Search Bar */}
         <div className="bg-white p-3 rounded-2xl shadow-2xs border border-[#C1C8C2]/40 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">

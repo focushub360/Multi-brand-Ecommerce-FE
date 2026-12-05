@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   getAdminSupportTickets,
   updateTicketStatus,
@@ -55,6 +56,8 @@ export default function AdminSupportPage() {
   const [activeTab, setActiveTab] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Selected Ticket Drawer
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -121,6 +124,15 @@ export default function AdminSupportPage() {
       return matchSearch && matchTab && matchCategory;
     });
   }, [tickets, searchQuery, activeTab, categoryFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, activeTab, categoryFilter, pageSize]);
+
+  const paginatedTickets = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredTickets.slice(start, start + pageSize);
+  }, [filteredTickets, currentPage, pageSize]);
 
   const handleOpenTicket = (ticket) => {
     // Refresh with freshest stored ticket object
@@ -320,14 +332,14 @@ export default function AdminSupportPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#C1C8C2]/30">
-              {filteredTickets.length === 0 ? (
+              {paginatedTickets.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="py-12 text-center text-[#717973]">
                     No support tickets match the selected filters.
                   </td>
                 </tr>
               ) : (
-                filteredTickets.map((tck) => {
+                paginatedTickets.map((tck) => {
                   const dealerSnap = tck.dealerSnapshot || {};
                   const businessName = dealerSnap.businessName || tck.concernedDealer || tck.requesterName;
                   const dealerCode = dealerSnap.dealerCode || '';
@@ -397,6 +409,13 @@ export default function AdminSupportPage() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          currentPage={currentPage}
+          totalItems={filteredTickets.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Ticket Details & Resolution Drawer */}

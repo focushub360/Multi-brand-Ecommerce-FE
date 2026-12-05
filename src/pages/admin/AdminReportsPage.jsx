@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   getAdminReportsList,
   getAdminAuditLogs,
@@ -51,13 +52,28 @@ export default function AdminReportsPage() {
   const [downloadingId, setDownloadingId] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPageSize, setAuditPageSize] = useState(10);
+
+  const paginatedAuditLogs = useMemo(() => {
+    const start = (auditPage - 1) * auditPageSize;
+    return auditLogs.slice(start, start + auditPageSize);
+  }, [auditLogs, auditPage, auditPageSize]);
+
+  const mergeReportMetadata = (list) => {
+    const defaultById = new Map(DEFAULT_ADMIN_REPORTS.map((r) => [r.id, r]));
+    if (!Array.isArray(list) || list.length === 0) return DEFAULT_ADMIN_REPORTS;
+    return list.map((item) => {
+      const def = defaultById.get(item.id);
+      return def ? { ...item, ...def } : item;
+    });
+  };
 
   useEffect(() => {
     document.title = 'Reports & Audit Logs | GROVE Admin';
     window.scrollTo(0, 0);
 
-    const initialReports = getAdminReportsList();
-    setReports(initialReports && initialReports.length > 0 ? initialReports : DEFAULT_ADMIN_REPORTS);
+    setReports(mergeReportMetadata(getAdminReportsList()));
     setAuditLogs(getAdminAuditLogs());
 
     setIsLoading(true);
@@ -65,8 +81,7 @@ export default function AdminReportsPage() {
       fetchAdminAuditLogsFromApi(),
       syncAdminDataFromApi()
     ]).then(([auditRes]) => {
-      const refreshedReports = getAdminReportsList();
-      setReports(refreshedReports && refreshedReports.length > 0 ? refreshedReports : DEFAULT_ADMIN_REPORTS);
+      setReports(mergeReportMetadata(getAdminReportsList()));
 
       if (auditRes.status === 'fulfilled' && Array.isArray(auditRes.value) && auditRes.value.length > 0) {
         setAuditLogs(auditRes.value);
@@ -89,7 +104,15 @@ export default function AdminReportsPage() {
       let headers = [];
       let rows = [];
       const timestamp = new Date().toISOString().slice(0, 10);
-      const filename = `${rep.id || 'report'}_${timestamp}.csv`;
+      const fileSlugByType = {
+        orders: 'orders_sales_report',
+        settlements: 'dealer_payouts_report',
+        inventory: 'inventory_stock_report',
+        dealers: 'dealer_directory_report',
+        tickets: 'support_tickets_report',
+        audit: 'admin_audit_logs_report'
+      };
+      const filename = `${fileSlugByType[rep.type] || rep.id || 'report'}_${timestamp}.csv`;
 
       switch (rep.type) {
         case 'orders': {
@@ -158,15 +181,15 @@ export default function AdminReportsPage() {
           const dealers = getAdminDealers() || [];
           headers = ['Dealer ID', 'Business Legal Name', 'Owner', 'Email', 'Phone', 'Store Category', 'GSTIN', 'KYC Status', 'Active Products'];
           rows = dealers.map((d) => [
-            d.id || d.dealerId || '',
+            d.dealerCode || d.id || d.dealerId || '',
             d.businessName || d.storeName || '',
             d.ownerName || d.name || '',
-            d.email || '',
+            d.officialEmail || d.email || '',
             d.phone || '',
-            d.storeType || 'Agricultural Machinery & Supplies',
+            d.primaryCategoryName || d.storeType || 'Marketplace Category',
             d.gstin || '',
-            d.kycStatus || d.status || 'Verified',
-            d.activeProductsCount || d.productsCount || 0
+            d.status || d.kycStatus || 'Verified',
+            d.totalCatalogItems ?? d.activeProductsCount ?? d.productsCount ?? 0
           ]);
           if (rows.length === 0) {
             rows.push(['DLR-101', 'Kisan Agro Traders', 'Suresh Patel', 'kisanagro@gmail.com', '+91 9825123456', 'Agriculture', '24AAACH7409R1ZZ', 'Verified', 14]);
@@ -360,14 +383,14 @@ export default function AdminReportsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#C1C8C2]/30">
-                {auditLogs.length === 0 ? (
+                {paginatedAuditLogs.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-xs text-[#717973]">
                       No administrative audit log entries recorded yet.
                     </td>
                   </tr>
                 ) : (
-                  auditLogs.map((log) => (
+                  paginatedAuditLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-[#F8FAF8] transition-colors">
                       <td className="py-3 px-4 font-mono">
                         <span className="font-bold text-[#012D1D] block">#{log.id}</span>
@@ -404,6 +427,13 @@ export default function AdminReportsPage() {
               </tbody>
             </table>
           </div>
+          <AdminPagination
+            currentPage={auditPage}
+            totalItems={auditLogs.length}
+            pageSize={auditPageSize}
+            onPageChange={setAuditPage}
+            onPageSizeChange={setAuditPageSize}
+          />
         </div>
       )}
     </AdminLayout>

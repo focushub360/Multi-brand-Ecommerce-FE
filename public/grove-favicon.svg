@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>GROVE favicon</title>
+  <circle cx="256" cy="256" r="250" fill="#FFFFFF"/>
+  <defs>
+    <linearGradient id="groveRed" x1="105" y1="90" x2="405" y2="425" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A90820"/>
+      <stop offset="1" stop-color="#650014"/>
+    </linearGradient>
+    <linearGradient id="leafGreen" x1="170" y1="190" x2="300" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C8F29A"/>
+      <stop offset="1" stop-color="#73BE45"/>
+    </linearGradient>
+  </defs>
+  <!-- Bold circular G, deliberately oversized for small favicon use -->
+  <path fill="url(#groveRed)" fill-rule="evenodd" d="
+    M256 75
+    C156 75 75 156 75 256
+    C75 356 156 437 256 437
+    C333 437 397 389 424 320
+    L353 320
+    C331 356 296 378 256 378
+    C188 378 134 324 134 256
+    C134 188 188 134 256 134
+    C300 134 339 157 361 193
+    L425 193
+    C397 122 333 75 256 75 Z
+    M256 151
+    C198 151 151 198 151 256
+    C151 314 198 361 256 361
+    C298 361 334 337 351 302
+    L286 302
+    C275 315 266 320 256 320
+    C221 320 192 291 192 256
+    C192 221 221 192 256 192
+    C270 192 283 197 294 205
+    L350 205
+    C330 172 295 151 256 151 Z" />
+  <!-- G crossbar -->
+  <path d="M278 245 H427 V305 H278 Z" fill="url(#groveRed)"/>
+  <!-- Light-green leaf tucked into the open center -->
+  <path d="M154 330
+           C154 268 197 215 286 199
+           C277 251 248 292 206 316
+           C187 327 169 332 154 330 Z"
+        fill="url(#leafGreen)"/>
+  <path d="M158 326 C190 285 229 250 278 207"
+        fill="none" stroke="#E9FFD8" stroke-width="7" stroke-linecap="round"/>
+</svg>

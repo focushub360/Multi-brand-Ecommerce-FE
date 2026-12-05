@@ -18,7 +18,8 @@ import {
   LogOut,
   X,
   ExternalLink,
-  ChevronRight
+  ChevronRight,
+  Star
 } from 'lucide-react';
 import { getStoredAdmin, logoutAdmin } from '../../utils/adminAuth';
 
@@ -36,7 +37,7 @@ export const ADMIN_NAV_SECTIONS = [
         name: 'Dealer Management',
         path: '/admin/dealers',
         icon: Store,
-        badge: '24'
+        badge: null
       },
       {
         name: 'User Management',
@@ -106,6 +107,12 @@ export const ADMIN_NAV_SECTIONS = [
         name: 'Customer Support Tickets',
         path: '/admin/customer-support',
         icon: Headphones,
+        badge: null
+      },
+      {
+        name: 'Review Deletion Requests',
+        path: '/admin/deletion-requests',
+        icon: Star,
         badge: null
       }
     ]

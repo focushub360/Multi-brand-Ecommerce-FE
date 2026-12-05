@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   getAdminPaymentSummary,
   syncAdminDataFromApi
@@ -16,6 +17,10 @@ export default function AdminPaymentsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [toastMessage, setToastMessage] = useState(null);
+  const [txnPage, setTxnPage] = useState(1);
+  const [txnPageSize, setTxnPageSize] = useState(10);
+  const [settlementPage, setSettlementPage] = useState(1);
+  const [settlementPageSize, setSettlementPageSize] = useState(10);
 
   const loadData = () => {
     setPaymentsData(getAdminPaymentSummary());
@@ -51,6 +56,21 @@ export default function AdminPaymentsPage() {
       return matchSearch && matchStatus;
     });
   }, [paymentsData, searchQuery, statusFilter]);
+
+  useEffect(() => {
+    setTxnPage(1);
+  }, [searchQuery, statusFilter, txnPageSize]);
+
+  const paginatedTransactions = useMemo(() => {
+    const start = (txnPage - 1) * txnPageSize;
+    return filteredTransactions.slice(start, start + txnPageSize);
+  }, [filteredTransactions, txnPage, txnPageSize]);
+
+  const settlementsList = paymentsData?.dealerSettlements || [];
+  const paginatedSettlements = useMemo(() => {
+    const start = (settlementPage - 1) * settlementPageSize;
+    return settlementsList.slice(start, start + settlementPageSize);
+  }, [settlementsList, settlementPage, settlementPageSize]);
 
   if (!paymentsData) return null;
 
@@ -159,7 +179,7 @@ export default function AdminPaymentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#C1C8C2]/30">
-                  {filteredTransactions.map((txn) => (
+                  {paginatedTransactions.map((txn) => (
                     <tr key={txn.id} className="hover:bg-[#F8FAF8] transition-colors">
                       <td className="py-3.5 px-4 font-mono font-bold text-[#012D1D]">{txn.id}</td>
                       <td className="py-3.5 px-4 font-mono text-[#717973]">#{txn.orderId}</td>
@@ -185,6 +205,13 @@ export default function AdminPaymentsPage() {
                 </tbody>
               </table>
             </div>
+            <AdminPagination
+              currentPage={txnPage}
+              totalItems={filteredTransactions.length}
+              pageSize={txnPageSize}
+              onPageChange={setTxnPage}
+              onPageSizeChange={setTxnPageSize}
+            />
           </div>
         </div>
       )}
@@ -207,7 +234,7 @@ export default function AdminPaymentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#C1C8C2]/30">
-                  {paymentsData.dealerSettlements?.map((batch) => (
+                  {paginatedSettlements.map((batch) => (
                     <tr key={batch.id} className="hover:bg-[#F8FAF8] transition-colors">
                       <td className="py-3.5 px-4">
                         <span className="font-mono font-bold text-[#012D1D] block">{batch.id}</span>
@@ -251,6 +278,13 @@ export default function AdminPaymentsPage() {
                 </tbody>
               </table>
             </div>
+            <AdminPagination
+              currentPage={settlementPage}
+              totalItems={settlementsList.length}
+              pageSize={settlementPageSize}
+              onPageChange={setSettlementPage}
+              onPageSizeChange={setSettlementPageSize}
+            />
           </div>
         </div>
       )}

@@ -20,12 +20,15 @@ import {
   MapPin,
   ShoppingBasket,
   LayoutGrid,
-  Layers
+  Layers,
+  Search
 } from 'lucide-react';
 import { getStoredCustomer, clearStoredCustomer } from '../utils/auth';
+import { resolveBuiltInCategoryKey, getBuiltInCategoryPath } from '../utils/categoryRouting';
 import { useWishlist } from '../hooks/useWishlist';
 import { useCart } from '../hooks/useCart';
-import { categoriesApi } from '../services/apiClient';
+import { categoriesApi, productsApi } from '../services/apiClient';
+import { formatPrice } from '../utils/formatters';
 
 const DEFAULT_NAV_CATEGORIES = [
   { id: 'agriculture', slug: 'agriculture', name: 'Agriculture & Farming', icon: 'sprout' },
@@ -41,12 +44,19 @@ export default function Navbar({ darkText = false }) {
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const [customer, setCustomer] = useState(getStoredCustomer);
   const [categories, setCategories] = useState(DEFAULT_NAV_CATEGORIES);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   const { wishlistCount } = useWishlist();
   const { totalCartCount } = useCart();
 
   const dropdownRef = useRef(null);
   const categoryDropdownRef = useRef(null);
+  const desktopSearchRef = useRef(null);
+  const mobileSearchRef = useRef(null);
 
   // Fetch live categories from backend database
   useEffect(() => {
@@ -68,22 +78,18 @@ export default function Navbar({ darkText = false }) {
     return () => { isMounted = false; };
   }, []);
 
-  const getCategoryUrl = (slug) => {
-    const s = (slug || '').toLowerCase();
-    if (['agriculture', 'electronics', 'automotive', 'groceries'].includes(s)) {
-      return `/${s}`;
-    }
-    return `/category/${s}`;
+  const getCategoryUrl = (slug, name, icon) => {
+    return getBuiltInCategoryPath(slug || name, icon);
   };
 
   const getCategoryIcon = (slug, iconName) => {
-    const s = (slug || '').toLowerCase();
-    const iconKey = (iconName || s).toLowerCase();
-    if (iconKey === 'sprout' || s === 'agriculture') return Sprout;
-    if (iconKey === 'smartphone' || s === 'electronics') return Smartphone;
-    if (iconKey === 'cog' || s === 'automotive') return Cog;
-    if (iconKey === 'shoppingbasket' || s === 'groceries') return ShoppingBasket;
-    if (iconKey === 'heart' || s === 'health') return Heart;
+    const key = resolveBuiltInCategoryKey(slug, iconName);
+    if (key === 'agriculture') return Sprout;
+    if (key === 'electronics') return Smartphone;
+    if (key === 'automotive') return Cog;
+    if (key === 'groceries') return ShoppingBasket;
+    const iconKey = (iconName || slug || '').toLowerCase();
+    if (iconKey === 'heart') return Heart;
     return Layers;
   };
 
@@ -111,10 +117,71 @@ export default function Navbar({ darkText = false }) {
       if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(event.target)) {
         setCategoryDropdownOpen(false);
       }
+      if (
+        desktopSearchRef.current &&
+        !desktopSearchRef.current.contains(event.target) &&
+        (!mobileSearchRef.current || !mobileSearchRef.current.contains(event.target))
+      ) {
+        setSearchFocused(false);
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Live debounced product search
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearching(true);
+    const timer = setTimeout(() => {
+      productsApi
+        .getAll({ search: q, limit: 8 })
+        .then((res) => {
+          if (cancelled) return;
+          const raw = Array.isArray(res) ? res : res?.products || res?.data || [];
+          setSearchResults(raw.slice(0, 8));
+        })
+        .catch(() => {
+          if (!cancelled) setSearchResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setIsSearching(false);
+        });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  const getProductDetailUrl = (product) => {
+    const pid = product.id || product._id;
+    const catKey = resolveBuiltInCategoryKey(product.categoryName || product.category || '');
+    const base = getBuiltInCategoryPath(catKey || product.categoryName || 'agriculture');
+    return `${base}/product/${pid}`;
+  };
+
+  const handleSelectProduct = (product) => {
+    setSearchFocused(false);
+    setMobileSearchOpen(false);
+    setSearchQuery('');
+    navigate(getProductDetailUrl(product));
+  };
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (searchResults.length > 0) {
+      handleSelectProduct(searchResults[0]);
+    }
+  };
 
   // Close mobile menu on Escape key
   useEffect(() => {
@@ -147,13 +214,13 @@ export default function Navbar({ darkText = false }) {
     <header className="w-full relative z-[100]">
       <nav 
         aria-label="Main Navigation" 
-        className="w-full bg-transparent pt-4 sm:pt-6 pb-3 sm:pb-4 px-4 sm:px-6 md:px-10 lg:px-16 max-w-[1440px] mx-auto flex items-center justify-between"
+        className="w-full bg-transparent py-4 sm:py-5 px-4 sm:px-6 md:px-10 lg:px-16 max-w-[1440px] mx-auto flex items-center justify-between"
       >
         {/* Brand Logo & Desktop Categories Dropdown */}
         <div className="flex items-center gap-4 sm:gap-6">
           <Link 
             to="/" 
-            className={`font-extrabold text-[24px] sm:text-[28px] md:text-[32px] tracking-[-0.03em] font-sans select-none hover:opacity-95 transition-opacity focus:outline-none ${
+            className={`font-extrabold text-[26px] sm:text-[30px] md:text-[32px] tracking-[-0.03em] font-sans select-none hover:opacity-95 transition-opacity focus:outline-none ${
               darkText ? 'text-[#1B4332]' : 'text-white'
             }`}
             style={{ letterSpacing: '-0.02em' }}
@@ -210,6 +277,89 @@ export default function Navbar({ darkText = false }) {
               </div>
             )}
           </div>
+        </div>
+
+        {/* Desktop Product Search Bar (>= md) */}
+        <div ref={desktopSearchRef} className="hidden md:block relative flex-1 max-w-md mx-4 lg:mx-6">
+          <form onSubmit={handleSearchSubmit} className="relative">
+            <Search
+              className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
+                darkText ? 'text-neutral-400' : 'text-white/65'
+              }`}
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onFocus={() => setSearchFocused(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchFocused(true);
+              }}
+              placeholder="Search products, brands..."
+              aria-label="Search products"
+              className={`w-full h-10 pl-10 pr-8 rounded-full text-xs sm:text-[13px] font-medium outline-none transition-all border ${
+                darkText
+                  ? 'bg-neutral-100/90 border-neutral-200 text-neutral-900 placeholder:text-neutral-500 focus:bg-white focus:border-[#1B4332]'
+                  : 'bg-white/12 border-white/20 text-white placeholder:text-white/65 focus:bg-white focus:text-neutral-900 focus:placeholder:text-neutral-400 focus:border-white'
+              }`}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchResults([]);
+                }}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
+
+          {searchFocused && searchQuery.trim().length >= 2 && (
+            <div className="absolute left-0 right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden z-[9999] text-neutral-900">
+              {isSearching ? (
+                <div className="px-4 py-4 text-xs text-neutral-500 text-center">Searching products...</div>
+              ) : searchResults.length === 0 ? (
+                <div className="px-4 py-4 text-xs text-neutral-500 text-center">
+                  No products found for &ldquo;{searchQuery.trim()}&rdquo;
+                </div>
+              ) : (
+                <div className="divide-y divide-neutral-100 max-h-80 overflow-y-auto">
+                  {searchResults.map((p) => (
+                    <button
+                      key={p.id || p._id}
+                      type="button"
+                      onClick={() => handleSelectProduct(p)}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#F3FCF3] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={p.image || p.images?.[0] || '/images/prod-tractor.png'}
+                          alt={p.name}
+                          onError={(e) => {
+                            e.currentTarget.src = '/images/prod-tractor.png';
+                          }}
+                          className="w-9 h-9 rounded-lg object-contain bg-neutral-50 border border-neutral-100 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-neutral-900 truncate">{p.name}</p>
+                          <p className="text-[11px] text-neutral-500 truncate">
+                            {p.subcategory || p.categoryName || 'GROVE'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold text-[#0A3325] shrink-0 tabular-nums">
+                        {formatPrice(p.price)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Desktop Navigation Controls (>= md / 768px) */}
@@ -424,20 +574,37 @@ export default function Navbar({ darkText = false }) {
         </div>
 
         {/* Mobile Navigation Controls (< md / 768px) */}
-        <div className="flex md:hidden items-center gap-1.5 sm:gap-2">
+        <div className="flex md:hidden items-center gap-1.5 sm:gap-2.5">
+          {/* Mobile Search Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSearchOpen((prev) => !prev);
+              setMobileMenuOpen(false);
+            }}
+            aria-label="Search products"
+            className={`p-2.5 rounded-full transition-colors flex items-center justify-center cursor-pointer ${
+              darkText
+                ? 'text-neutral-700 hover:text-[#1B4332] hover:bg-neutral-100'
+                : 'text-white/95 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Search className="w-5 h-5" />
+          </button>
+
           {/* Wishlist Link Mobile */}
           <Link
             to="/wishlist"
-            className={`relative p-1.5 rounded-full transition-colors flex items-center justify-center ${
+            className={`relative p-2.5 rounded-full transition-colors flex items-center justify-center ${
               darkText
-                ? 'text-neutral-700 hover:text-[#1B4332]'
-                : 'text-white/90 hover:text-white'
+                ? 'text-neutral-700 hover:text-[#1B4332] hover:bg-neutral-100'
+                : 'text-white/95 hover:text-white hover:bg-white/10'
             }`}
             aria-label="Wishlist"
           >
-            <Heart className="w-4 h-4" />
+            <Heart className="w-5 h-5" />
             {wishlistCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] bg-emerald-600 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center px-0.5 border border-white">
+              <span className="absolute top-0.5 right-0.5 min-w-[18px] h-[18px] bg-emerald-600 text-white text-[10px] font-extrabold rounded-full flex items-center justify-center px-1 border border-white">
                 {wishlistCount}
               </span>
             )}
@@ -446,33 +613,25 @@ export default function Navbar({ darkText = false }) {
           {/* Cart Link Mobile */}
           <Link
             to="/cart"
-            className={`relative p-1.5 rounded-full transition-colors flex items-center justify-center ${
+            className={`relative p-2.5 rounded-full transition-colors flex items-center justify-center ${
               darkText
-                ? 'text-neutral-700 hover:text-[#1B4332]'
-                : 'text-white/90 hover:text-white'
+                ? 'text-neutral-700 hover:text-[#1B4332] hover:bg-neutral-100'
+                : 'text-white/95 hover:text-white hover:bg-white/10'
             }`}
             aria-label="Shopping Cart"
           >
-            <ShoppingCart className="w-4 h-4" />
+            <ShoppingCart className="w-5 h-5" />
             {totalCartCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] bg-[#1B4332] text-white text-[9px] font-extrabold rounded-full flex items-center justify-center px-0.5 border border-white">
+              <span className="absolute top-0.5 right-0.5 min-w-[18px] h-[18px] bg-[#1B4332] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center px-1 border border-white">
                 {totalCartCount}
               </span>
             )}
           </Link>
 
-          {customer ? (
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className={`w-7 h-7 rounded-full bg-[#1B4332] text-white flex items-center justify-center text-xs font-bold shadow-2xs`}
-            >
-              {customerInitials}
-            </button>
-          ) : (
+          {!customer && (
             <Link
               to="/login"
-              className={`text-xs font-bold px-2 py-1 rounded-full transition-colors ${
+              className={`text-sm font-semibold px-3 py-1.5 rounded-full transition-colors ${
                 darkText 
                   ? 'text-[#1B4332] hover:bg-[#1B4332]/10' 
                   : 'text-white/95 hover:bg-white/10'
@@ -482,41 +641,106 @@ export default function Navbar({ darkText = false }) {
             </Link>
           )}
 
-          <Link
-            to="/become-a-dealer"
-            className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-full shadow-2xs ${
-              darkText
-                ? 'bg-[#1B4332] text-white'
-                : 'bg-[#F7F4ED] text-[#0A3325]'
-            }`}
-          >
-            <Store className="w-3 h-3" />
-            <span className="hidden min-[360px]:inline">Dealer</span>
-          </Link>
-
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
-            className={`p-1.5 rounded-[10px] transition-colors cursor-pointer ${
+            className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
               darkText
                 ? 'text-[#1B4332] hover:bg-neutral-200/60'
                 : 'text-white hover:bg-white/15'
             }`}
           >
             {mobileMenuOpen ? (
-              <X className="w-5 h-5 stroke-[2.2]" />
+              <X className="w-6 h-6 stroke-[2.2]" />
             ) : (
-              <Menu className="w-5 h-5 stroke-[2.2]" />
+              <Menu className="w-6 h-6 stroke-[2.2]" />
             )}
           </button>
         </div>
       </nav>
 
+      {/* Mobile Expandable Product Search Bar */}
+      {mobileSearchOpen && (
+        <div ref={mobileSearchRef} className="md:hidden px-4 pb-3">
+          <form onSubmit={handleSearchSubmit} className="relative">
+            <Search className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              autoFocus
+              value={searchQuery}
+              onFocus={() => setSearchFocused(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchFocused(true);
+              }}
+              placeholder="Search products, brands..."
+              aria-label="Search products mobile"
+              className="w-full h-11 pl-10 pr-9 rounded-xl bg-white border border-neutral-200 text-sm font-medium text-neutral-900 placeholder:text-neutral-400 outline-none shadow-lg"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSearchOpen(false);
+                setSearchQuery('');
+                setSearchResults([]);
+              }}
+              aria-label="Close search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </form>
+
+          {searchQuery.trim().length >= 2 && (
+            <div className="mt-2 bg-white rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden text-neutral-900">
+              {isSearching ? (
+                <div className="px-4 py-3 text-xs text-neutral-500 text-center">Searching products...</div>
+              ) : searchResults.length === 0 ? (
+                <div className="px-4 py-3 text-xs text-neutral-500 text-center">
+                  No products found for &ldquo;{searchQuery.trim()}&rdquo;
+                </div>
+              ) : (
+                <div className="divide-y divide-neutral-100 max-h-72 overflow-y-auto">
+                  {searchResults.map((p) => (
+                    <button
+                      key={p.id || p._id}
+                      type="button"
+                      onClick={() => handleSelectProduct(p)}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#F3FCF3]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={p.image || p.images?.[0] || '/images/prod-tractor.png'}
+                          alt={p.name}
+                          onError={(e) => {
+                            e.currentTarget.src = '/images/prod-tractor.png';
+                          }}
+                          className="w-8 h-8 rounded-lg object-contain bg-neutral-50 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-neutral-900 truncate">{p.name}</p>
+                          <p className="text-[11px] text-neutral-500 truncate">
+                            {p.subcategory || p.categoryName || 'GROVE'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold text-[#0A3325] shrink-0 tabular-nums">
+                        {formatPrice(p.price)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Accessible Mobile Dropdown Menu Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden fixed inset-x-0 top-[56px] sm:top-[68px] z-50 px-4 pt-2 pb-6 animate-in slide-in-from-top-3 duration-200">
+        <div className="md:hidden fixed inset-x-0 top-[64px] sm:top-[72px] z-50 px-4 pt-2 pb-6 animate-in slide-in-from-top-3 duration-200">
           <div 
             className={`rounded-[20px] p-5 shadow-2xl border ${
               darkText
@@ -526,82 +750,51 @@ export default function Navbar({ darkText = false }) {
           >
             {/* Authenticated Customer Info Banner in Mobile Menu */}
             {customer && (
-              <div className="mb-4 pb-3 border-b border-neutral-200/40">
+              <div className={`mb-4 pb-3.5 border-b ${darkText ? 'border-neutral-200' : 'border-white/12'}`}>
                 <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-extrabold text-xs">{customer.name}</span>
-                      <span className="text-[10px] font-bold bg-[#E9F3ED] text-[#1B4332] px-1.5 py-0.2 rounded">Customer</span>
-                    </div>
-                    <p className="text-[10.5px] opacity-70 mt-0.5">{customer.email}</p>
+                  <div className="min-w-0">
+                    <span className="font-semibold text-sm block truncate">{customer.name}</span>
+                    <p className="text-xs opacity-70 truncate">{customer.email}</p>
                   </div>
                   <button
                     type="button"
                     onClick={handleCustomerLogout}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-red-500 hover:text-red-700 p-1.5"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-400 hover:text-red-300 px-2.5 py-1.5 rounded-lg cursor-pointer shrink-0"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     <span>Logout</span>
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid grid-cols-2 gap-2">
                   <Link
                     to="/account/orders"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 p-2 rounded-lg bg-black/5 dark:bg-white/10 text-xs font-semibold"
+                    className={`flex items-center gap-2 p-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                      darkText ? 'bg-neutral-100 hover:bg-neutral-200 text-neutral-900' : 'bg-white/10 hover:bg-white/15 text-white'
+                    }`}
                   >
-                    <Package className="w-3.5 h-3.5 text-[#1B4332]" />
+                    <Package className="w-3.5 h-3.5 text-[#8BCB45] shrink-0" />
                     <span>My Orders</span>
                   </Link>
 
                   <Link
                     to="/account/addresses"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 p-2 rounded-lg bg-black/5 dark:bg-white/10 text-xs font-semibold"
+                    className={`flex items-center gap-2 p-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                      darkText ? 'bg-neutral-100 hover:bg-neutral-200 text-neutral-900' : 'bg-white/10 hover:bg-white/15 text-white'
+                    }`}
                   >
-                    <MapPin className="w-3.5 h-3.5 text-[#1B4332]" />
+                    <MapPin className="w-3.5 h-3.5 text-[#8BCB45] shrink-0" />
                     <span>Addresses</span>
-                  </Link>
-
-                  <Link
-                    to="/wishlist"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center justify-between p-2 rounded-lg bg-black/5 dark:bg-white/10 text-xs font-semibold"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <Heart className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Wishlist</span>
-                    </div>
-                    {wishlistCount > 0 && (
-                      <span className="text-[10px] font-bold bg-emerald-600 text-white px-1.5 rounded-full">
-                        {wishlistCount}
-                      </span>
-                    )}
-                  </Link>
-
-                  <Link
-                    to="/cart"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center justify-between p-2 rounded-lg bg-black/5 dark:bg-white/10 text-xs font-semibold"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <ShoppingCart className="w-3.5 h-3.5 text-[#1B4332]" />
-                      <span>Cart</span>
-                    </div>
-                    {totalCartCount > 0 && (
-                      <span className="text-[10px] font-bold bg-[#1B4332] text-white px-1.5 rounded-full">
-                        {totalCartCount}
-                      </span>
-                    )}
                   </Link>
                 </div>
               </div>
             )}
 
-            <div className="flex flex-col gap-2">
-              <div className="px-2 pt-1 pb-0.5 text-[10px] font-mono font-bold uppercase opacity-60">
-                Marketplace Categories ({categories.length})
+            <div className="flex flex-col gap-1">
+              <div className="px-2 pt-1 pb-1 text-xs font-semibold opacity-65">
+                Categories
               </div>
               {categories.map((cat) => {
                 const Icon = getCategoryIcon(cat.slug, cat.icon);
@@ -611,7 +804,7 @@ export default function Navbar({ darkText = false }) {
                     key={cat.id || cat._id || cat.slug}
                     to={url}
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between p-2.5 rounded-[12px] text-xs sm:text-sm font-bold transition-colors ${
+                    className={`flex items-center justify-between p-2.5 rounded-[12px] text-xs sm:text-sm font-semibold transition-colors ${
                       darkText
                         ? 'hover:bg-neutral-100 text-[#1B4332]'
                         : 'hover:bg-white/10 text-white'
@@ -621,49 +814,33 @@ export default function Navbar({ darkText = false }) {
                       <Icon className="w-4 h-4 text-[#8BCB45] shrink-0" />
                       <span className="truncate">{cat.name}</span>
                     </div>
-                    <ArrowRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                    <ChevronDown className="w-3.5 h-3.5 -rotate-90 opacity-50 shrink-0" />
                   </Link>
                 );
               })}
 
+              <div className={`my-2 border-t ${darkText ? 'border-neutral-200' : 'border-white/12'}`} />
+
               <Link
                 to="/become-a-dealer"
                 onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center justify-between p-3 rounded-[12px] text-xs sm:text-sm font-bold transition-colors ${
+                className={`flex items-center justify-between p-2.5 rounded-[12px] text-xs sm:text-sm font-semibold transition-colors ${
                   darkText
                     ? 'hover:bg-neutral-100 text-[#1B4332]'
                     : 'hover:bg-white/10 text-white'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  <Store className="w-4 h-4 text-amber-500" />
-                  <span>Become an Authorized Dealer</span>
+                  <Store className="w-4 h-4 text-amber-400" />
+                  <span>Become a Dealer</span>
                 </div>
-                <ArrowRight className="w-3.5 h-3.5 opacity-60" />
+                <ChevronDown className="w-3.5 h-3.5 -rotate-90 opacity-50 shrink-0" />
               </Link>
-
-              {!customer && (
-                <Link
-                  to="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center justify-between p-3 rounded-[12px] text-xs sm:text-sm font-bold transition-colors ${
-                    darkText
-                      ? 'hover:bg-neutral-100 text-neutral-800'
-                      : 'hover:bg-white/10 text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <User className="w-4 h-4 text-neutral-400" />
-                    <span>Customer Sign In</span>
-                  </div>
-                  <ArrowRight className="w-3.5 h-3.5 opacity-60" />
-                </Link>
-              )}
 
               <Link
                 to={customer ? "/account/support" : "/login?redirect=/account/support"}
                 onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center justify-between p-3 rounded-[12px] text-xs sm:text-sm font-bold transition-colors ${
+                className={`flex items-center justify-between p-2.5 rounded-[12px] text-xs sm:text-sm font-semibold transition-colors ${
                   darkText
                     ? 'hover:bg-neutral-100 text-neutral-700'
                     : 'hover:bg-white/10 text-white/90'
@@ -671,9 +848,9 @@ export default function Navbar({ darkText = false }) {
               >
                 <div className="flex items-center gap-2.5">
                   <HelpCircle className="w-4 h-4 text-neutral-400" />
-                  <span>Help &amp; Customer Support</span>
+                  <span>Help &amp; Support</span>
                 </div>
-                <ArrowRight className="w-3.5 h-3.5 opacity-60" />
+                <ChevronDown className="w-3.5 h-3.5 -rotate-90 opacity-50 shrink-0" />
               </Link>
             </div>
           </div>

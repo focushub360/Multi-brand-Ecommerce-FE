@@ -16,10 +16,12 @@ import {
   CreditCard, 
   AlertCircle,
   ShieldCheck,
-  Building2
+  Building2,
+  RotateCcw,
+  XCircle
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
-import { getDealerOrderById, fetchDealerOrderById, updateDealerOrderStatus } from '../../services/dealerService';
+import { getDealerOrderById, fetchDealerOrderById, updateDealerOrderStatus, getDealerStoreSettings } from '../../services/dealerService';
 import { getActiveDealerId } from '../../utils/auth';
 
 export default function DealerOrderDetails() {
@@ -29,6 +31,8 @@ export default function DealerOrderDetails() {
   const [notFound, setNotFound] = useState(false);
   const [copiedTxn, setCopiedTxn] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const storeSettings = getDealerStoreSettings(getActiveDealerId());
+  const isStoreOpen = storeSettings?.isOpen !== false && storeSettings?.storeOpen !== false;
 
   useEffect(() => {
     let isMounted = true;
@@ -199,7 +203,7 @@ export default function DealerOrderDetails() {
 
   return (
     <DealerLayout>
-      <div className="max-w-6xl mx-auto flex flex-col gap-6">
+      <div className="flex flex-col w-full gap-6 max-w-7xl">
         {/* Toast Alert */}
         {toastMessage && (
           <div className="fixed bottom-6 right-6 z-50 bg-[#012D1D] text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs sm:text-sm font-semibold animate-fade-in border border-[#AEEECB]/30">
@@ -247,9 +251,16 @@ export default function DealerOrderDetails() {
               {/* Quick Status Updater */}
               <select
                 value={order.orderStatus}
-                onChange={(e) => handleStatusChange(e.target.value)}
-                className="h-10 px-3 rounded-xl border border-[#C1C8C2]/60 bg-white text-[#151D18] text-xs font-semibold focus:outline-none focus:border-[#2C694E] cursor-pointer shadow-2xs"
-                title="Update Order Status"
+                disabled={!isStoreOpen}
+                onChange={(e) => {
+                  if (!isStoreOpen) {
+                    showToast('Turn Store Status ON to process orders.');
+                    return;
+                  }
+                  handleStatusChange(e.target.value);
+                }}
+                className="h-10 px-3 rounded-xl border border-[#C1C8C2]/60 bg-white text-[#151D18] text-xs font-semibold focus:outline-none focus:border-[#2C694E] cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
+                title={isStoreOpen ? 'Update Order Status' : 'Store Status is OFF — turn ON to process orders'}
               >
                 <option value="Placed">Status: Placed</option>
                 <option value="Processing">Status: Processing</option>
@@ -258,47 +269,367 @@ export default function DealerOrderDetails() {
                 <option value="Out for Delivery">Status: Out for Delivery</option>
                 <option value="Delivered">Status: Delivered</option>
                 <option value="Cancelled">Status: Cancelled</option>
+                <option value="Return Requested">Status: Return Requested</option>
+                <option value="Return Approved">Status: Return Approved</option>
+                <option value="Return Completed">Status: Return Completed</option>
+                <option value="Return Rejected">Status: Return Rejected</option>
               </select>
 
-              <button
-                type="button"
-                onClick={handleDownloadInvoice}
-                className="h-10 inline-flex items-center gap-2 px-4 rounded-xl bg-white border border-[#C1C8C2]/60 text-[#012D1D] text-xs sm:text-sm font-semibold hover:bg-[#EDF6ED] transition-colors shadow-2xs cursor-pointer active:scale-95"
-              >
-                <Download className="w-4 h-4 text-[#717973]" />
-                <span className="hidden sm:inline">Download Invoice</span>
-                <span className="sm:hidden">Invoice</span>
-              </button>
+              {order.orderStatus === 'Delivered' && (
+                <button
+                  type="button"
+                  onClick={handleDownloadInvoice}
+                  className="h-10 inline-flex items-center gap-2 px-4 rounded-xl bg-white border border-[#C1C8C2]/60 text-[#012D1D] text-xs sm:text-sm font-semibold hover:bg-[#EDF6ED] transition-colors shadow-2xs cursor-pointer active:scale-95"
+                >
+                  <Download className="w-4 h-4 text-[#717973]" />
+                  <span className="hidden sm:inline">Download Invoice</span>
+                  <span className="sm:hidden">Invoice</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Delivery Status Card with Progress Tracker */}
-        <div className="bg-white rounded-2xl border border-[#C1C8C2]/40 p-5 sm:p-6 shadow-2xs flex flex-col gap-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#C1C8C2]/30">
-            <span className="text-base font-bold text-[#151D18]">Delivery Status</span>
-            <span className="text-xs font-semibold text-[#2C694E] bg-[#EDF6ED] px-3 py-1 rounded-full w-fit">
-              Estimated Delivery: {order.estimatedDelivery || order.estDeliveryDateFormatted || '3 - 5 Business Days'}
-            </span>
+        {!isStoreOpen && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>Store Status is OFF:</strong> Order processing is disabled while your store is closed.
+              </span>
+            </div>
+            <Link
+              to="/dealer/store-settings"
+              className="font-bold text-amber-950 underline hover:opacity-80 shrink-0"
+            >
+              Open Store Settings &rarr;
+            </Link>
           </div>
+        )}
 
-          {!isCancelled ? (
-            <div className="py-2 px-2 sm:px-6">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 sm:gap-4 relative">
-                {/* Horizontal Progress connecting bar (hidden on small screens) */}
-                <div className="hidden sm:block absolute left-8 right-8 top-5 h-1 bg-[#E7F0E8] -z-0">
-                  <div 
-                    className="h-full bg-[#2C694E] transition-all duration-500"
-                    style={{
-                      width: 
-                        order.orderStatus === 'Delivered' ? '100%' :
-                        order.orderStatus === 'Out for Delivery' ? '66%' :
-                        order.orderStatus === 'Shipped' ? '33%' :
-                        order.orderStatus === 'Packed' ? '22%' :
-                        order.orderStatus === 'Processing' ? '12%' : '0%'
-                    }}
-                  />
+        {(order.items || []).some((i) => i.returnStatus && i.returnStatus !== 'None') && (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-col gap-2 text-xs">
+            <div className="font-bold text-sm flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Customer Return Request Details</span>
+            </div>
+            {(order.items || [])
+              .filter((i) => i.returnStatus && i.returnStatus !== 'None')
+              .map((retItem, idx) => (
+                <div key={retItem.sku || idx} className="p-3 rounded-xl bg-white border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-neutral-900">{retItem.name} ({retItem.sku})</div>
+                    <div className="text-neutral-600 mt-0.5">
+                      Option: <strong>{retItem.returnRequestedAction || 'Return'}</strong> • Reason: <strong>{retItem.returnReason || '—'}</strong>
+                    </div>
+                    {retItem.returnComments && (
+                      <div className="text-neutral-500 mt-0.5 italic">&ldquo;{retItem.returnComments}&rdquo;</div>
+                    )}
+                  </div>
+                  <span className="shrink-0 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-mono text-[11px] font-bold">
+                    {retItem.returnStatus}
+                  </span>
                 </div>
+              ))}
+          </div>
+        )}
+
+        {/* Delivery / Return Lifecycle Status Card with Progress Tracker */}
+        {(() => {
+          const isReturnLifecycle = ['Return Requested', 'Return Approved', 'Return Rejected', 'Return Completed'].includes(order.orderStatus);
+          const isReturnRejected = order.orderStatus === 'Return Rejected';
+          const returnSteps = isReturnRejected
+            ? [
+                { key: 'Delivered', label: 'Delivered', sub: 'Delivered' },
+                { key: 'Return Requested', label: 'Return Requested', sub: 'Submitted' },
+                { key: 'Return Rejected', label: 'Return Rejected', sub: 'Declined' }
+              ]
+            : [
+                { key: 'Delivered', label: 'Delivered', sub: 'Delivered' },
+                { key: 'Return Requested', label: 'Return Requested', sub: 'Requested' },
+                { key: 'Return Approved', label: 'Return Accepted', sub: 'Approved' },
+                { key: 'Return Completed', label: 'Return Completed', sub: 'Refunded' }
+              ];
+          const returnActiveIdx =
+            order.orderStatus === 'Return Completed' ? 3 :
+            (order.orderStatus === 'Return Approved' || order.orderStatus === 'Return Rejected') ? 2 :
+            1;
+          const returnBarWidth = returnSteps.length > 1
+            ? `${Math.min(100, Math.max(0, (returnActiveIdx / (returnSteps.length - 1)) * 100))}%`
+            : '0%';
+
+          return (
+            <div className="bg-white rounded-2xl border border-[#C1C8C2]/40 p-5 sm:p-6 shadow-2xs flex flex-col gap-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#C1C8C2]/30">
+                <span className="text-base font-bold text-[#151D18]">
+                  {isReturnLifecycle ? 'Return Lifecycle Status' : 'Delivery Status'}
+                </span>
+                {isReturnLifecycle ? (
+                  <span className={`text-xs font-semibold px-3 py-1 rounded-full w-fit ${
+                    isReturnRejected
+                      ? 'text-rose-700 bg-rose-50 border border-rose-200'
+                      : order.orderStatus === 'Return Requested'
+                      ? 'text-amber-700 bg-amber-50 border border-amber-200'
+                      : 'text-[#2C694E] bg-[#EDF6ED]'
+                  }`}>
+                    Status: {order.orderStatus === 'Return Approved' ? 'Return Accepted' : order.orderStatus}
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-[#2C694E] bg-[#EDF6ED] px-3 py-1 rounded-full w-fit">
+                    Estimated Delivery: {order.estimatedDelivery || order.estDeliveryDateFormatted || '3 - 5 Business Days'}
+                  </span>
+                )}
+              </div>
+
+              {!isCancelled ? (
+                isReturnLifecycle ? (
+                  <div className="py-2 px-2 sm:px-6">
+                    {/* Flipkart-style Vertical Return Tracker for Mobile (< sm) */}
+                    <div className="sm:hidden flex flex-col">
+                      {returnSteps.map((rStep, idx) => {
+                        const isDone = idx < returnActiveIdx;
+                        const isCurrent = idx === returnActiveIdx;
+                        const isRejectedCurrent = isReturnRejected && isCurrent;
+                        const isLast = idx === returnSteps.length - 1;
+                        const isSegmentFilled = idx < returnActiveIdx;
+
+                        return (
+                          <div key={`v-${rStep.key}`} className="relative flex items-start gap-4 pb-6 last:pb-0">
+                            {!isLast && (
+                              <div
+                                className={`absolute left-[19px] top-10 bottom-0 w-0.5 transition-colors duration-500 ${
+                                  isSegmentFilled
+                                    ? (isReturnRejected && idx + 1 === returnActiveIdx ? 'bg-rose-500' : 'bg-[#2C694E]')
+                                    : 'bg-[#E7F0E8]'
+                                }`}
+                              />
+                            )}
+                            <div className="relative shrink-0 z-10">
+                              {isCurrent && (
+                                <span className={`absolute -inset-1 rounded-full opacity-70 animate-ping ${
+                                  isRejectedCurrent ? 'bg-rose-400' : 'bg-emerald-400'
+                                }`} />
+                              )}
+                              <div className={`relative w-10 h-10 rounded-full flex items-center justify-center shadow-xs transition-all duration-300 ${
+                                isRejectedCurrent
+                                  ? 'bg-rose-600 ring-4 ring-rose-200 text-white'
+                                  : isCurrent
+                                  ? 'bg-[#012D1D] ring-4 ring-[#AEEECB] text-white'
+                                  : isDone
+                                  ? 'bg-[#2C694E] text-white'
+                                  : 'bg-[#F3FCF3] border-2 border-[#C1C8C2] text-[#717973]'
+                              }`}>
+                                {isRejectedCurrent ? (
+                                  <XCircle className="w-5 h-5" />
+                                ) : isDone ? (
+                                  <Check className="w-5 h-5 stroke-[2.5]" />
+                                ) : rStep.key === 'Return Requested' ? (
+                                  <RotateCcw className={`w-4 h-4 ${isCurrent ? 'animate-spin' : ''}`} style={isCurrent ? { animationDuration: '3s' } : undefined} />
+                                ) : (
+                                  <CheckCircle2 className="w-5 h-5" />
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex-1 pt-1.5 flex items-center justify-between gap-2">
+                              <div>
+                                <span className={`text-sm font-bold block ${
+                                  isRejectedCurrent
+                                    ? 'text-rose-700'
+                                    : isCurrent || isDone
+                                    ? 'text-[#151D18]'
+                                    : 'text-[#717973]'
+                                }`}>
+                                  {rStep.label}
+                                </span>
+                                <span className={`text-[11px] font-mono ${
+                                  isRejectedCurrent
+                                    ? 'text-rose-600 font-medium'
+                                    : isCurrent || isDone
+                                    ? 'text-[#2C694E] font-medium'
+                                    : 'text-[#717973]'
+                                }`}>
+                                  {isCurrent ? (isRejectedCurrent ? 'Rejected' : 'Active') : isDone ? 'Completed' : rStep.sub}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Horizontal Return Tracker for Tablet & Desktop (>= sm) */}
+                    <div className={`hidden sm:grid ${isReturnRejected ? 'sm:grid-cols-3' : 'sm:grid-cols-4'} gap-4 relative`}>
+                      <div className="hidden sm:block absolute left-8 right-8 top-5 h-1 bg-[#E7F0E8] -z-0">
+                        <div
+                          className={`h-full transition-all duration-700 ease-out ${isReturnRejected ? 'bg-rose-500' : 'bg-[#2C694E]'}`}
+                          style={{ width: returnBarWidth }}
+                        />
+                      </div>
+                      {returnSteps.map((rStep, idx) => {
+                        const isDone = idx < returnActiveIdx;
+                        const isCurrent = idx === returnActiveIdx;
+                        const isRejectedCurrent = isReturnRejected && isCurrent;
+
+                        return (
+                          <div key={rStep.key} className="flex flex-col items-center text-center gap-2 relative z-10">
+                            <div className="relative">
+                              {isCurrent && (
+                                <span className={`absolute -inset-1 rounded-full opacity-70 animate-ping ${
+                                  isRejectedCurrent ? 'bg-rose-400' : 'bg-emerald-400'
+                                }`} />
+                              )}
+                              <div className={`relative w-10 h-10 rounded-full flex items-center justify-center shadow-xs transition-all duration-300 ${
+                                isRejectedCurrent
+                                  ? 'bg-rose-600 ring-4 ring-rose-200 text-white'
+                                  : isCurrent
+                                  ? 'bg-[#012D1D] ring-4 ring-[#AEEECB] text-white'
+                                  : isDone
+                                  ? 'bg-[#2C694E] text-white'
+                                  : 'bg-[#F3FCF3] border-2 border-[#C1C8C2] text-[#717973]'
+                              }`}>
+                                {isRejectedCurrent ? (
+                                  <XCircle className="w-5 h-5" />
+                                ) : isDone ? (
+                                  <Check className="w-5 h-5 stroke-[2.5]" />
+                                ) : rStep.key === 'Return Requested' ? (
+                                  <RotateCcw className={`w-4 h-4 ${isCurrent ? 'animate-spin' : ''}`} style={isCurrent ? { animationDuration: '3s' } : undefined} />
+                                ) : (
+                                  <CheckCircle2 className="w-5 h-5" />
+                                )}
+                              </div>
+                            </div>
+                            <div>
+                              <span className={`text-xs sm:text-sm font-bold block ${
+                                isRejectedCurrent
+                                  ? 'text-rose-700'
+                                  : isCurrent || isDone
+                                  ? 'text-[#151D18]'
+                                  : 'text-[#717973]'
+                              }`}>
+                                {rStep.label}
+                              </span>
+                              <span className={`text-[11px] font-mono ${
+                                isRejectedCurrent
+                                  ? 'text-rose-600 font-medium'
+                                  : isCurrent || isDone
+                                  ? 'text-[#2C694E] font-medium'
+                                  : 'text-[#717973]'
+                              }`}>
+                                {isCurrent ? 'Active' : isDone ? 'Completed' : rStep.sub}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-2 px-2 sm:px-6">
+                    {/* Flipkart-style Vertical Delivery Tracker for Mobile (< sm) */}
+                    <div className="sm:hidden flex flex-col">
+                      {[
+                        {
+                          key: 'Ordered',
+                          label: 'Ordered',
+                          sub: order.orderedDateFormatted || (order.placedAt ? order.placedAt.split(',')[0] : 'Confirmed'),
+                          state: 'completed',
+                          icon: <Check className="w-5 h-5 stroke-[2.5]" />
+                        },
+                        {
+                          key: 'Shipped',
+                          label: 'Shipped',
+                          sub:
+                            order.orderStatus === 'Shipped' || order.orderStatus === 'Delivered'
+                              ? (order.shippedDateFormatted ? `Shipped ${order.shippedDateFormatted}` : 'Dispatched')
+                              : (order.shippedDateFormatted ? `Est. ${order.shippedDateFormatted}` : 'In Prep'),
+                          state: getStepState('Shipped'),
+                          icon: <Package className="w-5 h-5" />
+                        },
+                        {
+                          key: 'Out for Delivery',
+                          label: 'Out for Delivery',
+                          sub:
+                            order.orderStatus === 'Delivered'
+                              ? 'Completed'
+                              : order.orderStatus === 'Out for Delivery'
+                              ? 'On the Way'
+                              : order.orderStatus === 'Shipped'
+                              ? 'In Transit'
+                              : 'Upcoming',
+                          state: getStepState('Out for Delivery'),
+                          icon: <Truck className="w-5 h-5" />
+                        },
+                        {
+                          key: 'Delivered',
+                          label: 'Delivered',
+                          sub:
+                            order.orderStatus === 'Delivered'
+                              ? 'Delivered'
+                              : (order.estDeliveryDateFormatted ? `Expected ${order.estDeliveryDateFormatted}` : '3 - 5 Days'),
+                          state: getStepState('Delivered'),
+                          icon: <Home className="w-5 h-5" />
+                        }
+                      ].map((dStep, idx, arr) => {
+                        const isDone = dStep.state === 'completed';
+                        const isCurrent = dStep.state === 'current';
+                        const isLast = idx === arr.length - 1;
+
+                        return (
+                          <div key={`vd-${dStep.key}`} className="relative flex items-start gap-4 pb-6 last:pb-0">
+                            {!isLast && (
+                              <div
+                                className={`absolute left-[19px] top-10 bottom-0 w-0.5 transition-colors duration-500 ${
+                                  isDone ? 'bg-[#2C694E]' : 'bg-[#E7F0E8]'
+                                }`}
+                              />
+                            )}
+                            <div className="relative shrink-0 z-10">
+                              {isCurrent && (
+                                <span className="absolute -inset-1 rounded-full bg-emerald-400 opacity-70 animate-ping" />
+                              )}
+                              <div className={`relative w-10 h-10 rounded-full flex items-center justify-center shadow-xs ${
+                                isDone
+                                  ? 'bg-[#2C694E] text-white'
+                                  : isCurrent
+                                  ? 'bg-[#012D1D] ring-4 ring-[#AEEECB] text-white'
+                                  : 'bg-[#F3FCF3] border-2 border-[#C1C8C2] text-[#717973]'
+                              }`}>
+                                {isDone ? <Check className="w-5 h-5 stroke-[2.5]" /> : dStep.icon}
+                              </div>
+                            </div>
+                            <div className="flex-1 pt-1.5">
+                              <span className={`text-sm font-bold block ${
+                                isDone || isCurrent ? 'text-[#151D18]' : 'text-[#717973]'
+                              }`}>
+                                {dStep.label}
+                              </span>
+                              <span className={`text-[11px] font-mono ${
+                                isDone || isCurrent ? 'text-[#2C694E] font-medium' : 'text-[#717973]'
+                              }`}>
+                                {dStep.sub}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Horizontal Delivery Tracker for Tablet & Desktop (>= sm) */}
+                    <div className="hidden sm:grid sm:grid-cols-4 gap-4 relative">
+                      {/* Horizontal Progress connecting bar (hidden on small screens) */}
+                      <div className="hidden sm:block absolute left-8 right-8 top-5 h-1 bg-[#E7F0E8] -z-0">
+                        <div 
+                          className="h-full bg-[#2C694E] transition-all duration-500"
+                          style={{
+                            width: 
+                              order.orderStatus === 'Delivered' ? '100%' :
+                              order.orderStatus === 'Out for Delivery' ? '66%' :
+                              order.orderStatus === 'Shipped' ? '33%' :
+                              order.orderStatus === 'Packed' ? '22%' :
+                              order.orderStatus === 'Processing' ? '12%' : '0%'
+                          }}
+                        />
+                      </div>
 
                 {/* Step 1: Ordered */}
                 <div className="flex flex-col items-center text-center gap-2 relative z-10">
@@ -402,19 +733,22 @@ export default function DealerOrderDetails() {
                         : (order.estDeliveryDateFormatted ? `Expected ${order.estDeliveryDateFormatted}` : '3 - 5 Days')}
                     </span>
                   </div>
+                    </div>
+                  </div>
+                  </div>
+                )
+              ) : (
+                <div className="p-4 rounded-xl bg-red-50 text-red-800 border border-red-200 flex items-center gap-3">
+                  <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                  <div>
+                    <p className="font-bold text-sm">Order Cancelled</p>
+                    <p className="text-xs text-red-700 mt-0.5">This B2B order was cancelled and payment reversed via auto-refund.</p>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
-          ) : (
-            <div className="p-4 rounded-xl bg-red-50 text-red-800 border border-red-200 flex items-center gap-3">
-              <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
-              <div>
-                <p className="font-bold text-sm">Order Cancelled</p>
-                <p className="text-xs text-red-700 mt-0.5">This B2B order was cancelled and payment reversed via auto-refund.</p>
-              </div>
-            </div>
-          )}
-        </div>
+          );
+        })()}
 
         {/* 2-Column Split: Left (Items + Address, 8 cols) | Right (Summary + Payment, 4 cols) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

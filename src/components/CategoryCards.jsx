@@ -20,6 +20,7 @@ import {
   Layers
 } from 'lucide-react';
 import { categoriesApi } from '../services/apiClient.js';
+import { resolveBuiltInCategoryKey, getBuiltInCategoryPath } from '../utils/categoryRouting';
 
 const ICON_MAP = {
   sprout: Sprout,
@@ -58,23 +59,6 @@ const KNOWN_METAS = {
     subtitleColor: "#5E7A5A",
     url: "/agriculture"
   },
-  electronics: {
-    id: "electronics",
-    title: "ELECTRONICS",
-    subtitle: "GADGETS & TECHNOLOGY",
-    headingLine1: "Upgrade",
-    headingLine2: "your everyday.",
-    cta: "Explore Electronics",
-    bgColor: "#F5F2EC",
-    accentColor: "#171717",
-    textColor: "#171717",
-    image: "/images/card-electronics.png",
-    iconBg: "#E8E2D6",
-    iconColor: "#333333",
-    titleColor: "#141414",
-    subtitleColor: "#737373",
-    url: "/electronics"
-  },
   automotive: {
     id: "automotive",
     title: "AUTOMOTIVE",
@@ -91,6 +75,23 @@ const KNOWN_METAS = {
     titleColor: "#A82420",
     subtitleColor: "#D6534E",
     url: "/automotive"
+  },
+  electronics: {
+    id: "electronics",
+    title: "ELECTRONICS",
+    subtitle: "GADGETS & TECHNOLOGY",
+    headingLine1: "Upgrade",
+    headingLine2: "your everyday.",
+    cta: "Explore Electronics",
+    bgColor: "#F5F2EC",
+    accentColor: "#171717",
+    textColor: "#171717",
+    image: "/images/card-electronics.png",
+    iconBg: "#E8E2D6",
+    iconColor: "#333333",
+    titleColor: "#141414",
+    subtitleColor: "#737373",
+    url: "/electronics"
   },
   groceries: {
     id: "groceries",
@@ -122,9 +123,23 @@ const CARD_PALETTES = [
   { bgColor: "#FAF5FF", accentColor: "#7E22CE", textColor: "#581C87", iconBg: "#F3E8FF", iconColor: "#7E22CE", titleColor: "#581C87", subtitleColor: "#9333EA" }
 ];
 
+const HOME_CARDS_CACHE_KEY = 'grove_home_category_cards_v1';
+
+function readCachedHomeCards() {
+  try {
+    const raw = localStorage.getItem(HOME_CARDS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function CategoryCards() {
   const navigate = useNavigate();
-  const [categories, setCategories] = useState(Object.values(KNOWN_METAS));
+  const [categories, setCategories] = useState(() => readCachedHomeCards() || []);
+  const [isLoading, setIsLoading] = useState(() => !readCachedHomeCards());
 
   useEffect(() => {
     let isMounted = true;
@@ -136,7 +151,8 @@ export default function CategoryCards() {
         if (Array.isArray(raw) && raw.length > 0) {
           const mapped = raw.map((cat, idx) => {
             const slug = (cat.slug || '').toLowerCase();
-            const known = KNOWN_METAS[slug];
+            const builtInKey = resolveBuiltInCategoryKey(slug || cat.name, cat.icon);
+            const known = KNOWN_METAS[builtInKey];
 
             // Subtitle from subcategories or default
             let subtitle = 'PREMIUM SELECTION';
@@ -181,16 +197,29 @@ export default function CategoryCards() {
               iconBg: palette.iconBg,
               iconColor: palette.iconColor,
               image: cat.image || (Array.isArray(cat.images) && cat.images[0]) || palette.image || '/images/card-agri.png',
-              iconName: cat.icon || (slug.includes('agri') ? 'Sprout' : slug.includes('elect') ? 'Smartphone' : slug.includes('auto') ? 'Cog' : slug.includes('groc') ? 'ShoppingBasket' : 'Layers'),
-              url: known?.url || `/category/${slug}`
+              fallbackImage: palette.image || '/images/card-agri.png',
+              iconName: cat.icon || (builtInKey === 'agriculture' ? 'Sprout' : builtInKey === 'electronics' ? 'Smartphone' : builtInKey === 'automotive' ? 'Cog' : builtInKey === 'groceries' ? 'ShoppingBasket' : 'Layers'),
+              url: known?.url || getBuiltInCategoryPath(slug || cat.name, cat.icon)
             };
           });
 
-          setCategories(mapped);
+          const sorted = mapped.sort((a, b) => a.title.localeCompare(b.title));
+          setCategories(sorted);
+          try {
+            localStorage.setItem(HOME_CARDS_CACHE_KEY, JSON.stringify(sorted));
+          } catch {}
+        } else {
+          setCategories((prev) => (prev.length > 0 ? prev : Object.values(KNOWN_METAS)));
         }
       })
       .catch((err) => {
-        console.warn('Live categories fetch warning, keeping initial cards:', err.message);
+        console.warn('Live categories fetch warning, using fallback:', err.message);
+        if (isMounted) {
+          setCategories((prev) => (prev.length > 0 ? prev : Object.values(KNOWN_METAS)));
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
       });
 
     return () => {
@@ -213,19 +242,60 @@ export default function CategoryCards() {
     <div className="max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16 w-full pointer-events-auto">
       {/* Responsive layout: 4 columns on desktop, 2 columns on tablet, 1 column on mobile */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 lg:gap-3.5 xl:gap-4 w-full">
-        {categories.map((card) => {
+        {isLoading && categories.length === 0
+          ? [0, 1, 2, 3].map((idx) => (
+              <div
+                key={`skel-${idx}`}
+                className="w-full rounded-[22px] sm:rounded-[26px] lg:rounded-[24px] xl:rounded-[28px] h-[190px] sm:h-[205px] md:h-[220px] lg:h-[235px] xl:h-[248px] bg-white/80 animate-pulse p-5 flex flex-col justify-between shadow-sm"
+              >
+                <div className="space-y-3">
+                  <div className="w-8 h-8 rounded-full bg-neutral-200" />
+                  <div className="w-3/5 h-5 rounded bg-neutral-200" />
+                  <div className="w-2/5 h-3 rounded bg-neutral-200" />
+                </div>
+                <div className="w-1/2 h-4 rounded bg-neutral-200" />
+              </div>
+            ))
+          : categories.map((card) => {
           return (
             <div
               key={card.id}
               onClick={() => handleCardClick(card.url)}
-              className="w-full rounded-[22px] sm:rounded-[26px] lg:rounded-[24px] xl:rounded-[28px] overflow-hidden p-4 sm:p-5 lg:p-4.5 xl:p-6 relative h-[185px] sm:h-[205px] md:h-[220px] lg:h-[235px] xl:h-[248px] flex flex-col justify-between shadow-[0_8px_24px_rgba(0,0,0,0.06)] hover:shadow-[0_16px_36px_rgba(0,0,0,0.1)] transition-all duration-300 group select-none cursor-pointer hover:-translate-y-0.5"
+              className="w-full rounded-[22px] sm:rounded-[26px] lg:rounded-[24px] xl:rounded-[28px] overflow-hidden isolate transform-gpu p-4 sm:p-5 lg:p-4.5 xl:p-6 relative min-h-[205px] sm:min-h-0 sm:h-[205px] md:h-[220px] lg:h-[235px] xl:h-[248px] flex flex-col justify-between shadow-[0_8px_24px_rgba(0,0,0,0.06)] hover:shadow-[0_16px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group select-none cursor-pointer hover:-translate-y-0.5"
               style={{ backgroundColor: card.bgColor }}
             >
-              {/* Left Content Area: Badge, Title, Subtitle, Description */}
-              <div className="relative z-10 max-w-[56%] sm:max-w-[54%] md:max-w-[52%] lg:max-w-[58%] xl:max-w-[54%] flex flex-col items-start">
+              {/* Full-Bleed Right Category Photo with Smooth Horizontal Alpha Mask (2px bleed prevents hover subpixel seams) */}
+              <div
+                className="absolute -top-[2px] -right-[2px] -bottom-[2px] w-[52%] sm:w-[58%] pointer-events-none overflow-hidden z-0 transform-gpu"
+                style={{
+                  WebkitMaskImage: 'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.35) 30%, black 68%, black 100%)',
+                  maskImage: 'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.35) 30%, black 68%, black 100%)'
+                }}
+              >
+                <img
+                  src={card.image}
+                  alt={card.title}
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 transform-gpu"
+                  loading="eager"
+                  onError={(e) => {
+                    e.currentTarget.src = card.fallbackImage || '/images/card-agri.png';
+                  }}
+                />
+              </div>
+
+              {/* Seamless Left-to-Right Pastel Scrim for High-Contrast Readability */}
+              <div
+                className="absolute -inset-[1px] pointer-events-none z-10"
+                style={{
+                  background: `linear-gradient(90deg, ${card.bgColor} 0%, ${card.bgColor} 44%, transparent 78%)`
+                }}
+              />
+
+              {/* Top Left Content: Icon Badge, Title, Subtitle, Description */}
+              <div className="relative z-20 max-w-[58%] sm:max-w-[64%] lg:max-w-[68%] xl:max-w-[64%] flex flex-col items-start">
                 {/* Circular Icon Badge */}
                 <div 
-                  className="w-7 h-7 sm:w-7.5 sm:h-7.5 md:w-8 md:h-8 rounded-full flex items-center justify-center mb-2 sm:mb-2.5 md:mb-3 transition-transform group-hover:scale-105 duration-200 shrink-0"
+                  className="w-7 h-7 sm:w-7.5 sm:h-7.5 md:w-8 md:h-8 rounded-full flex items-center justify-center mb-2 sm:mb-2.5 transition-transform group-hover:scale-105 duration-200 shrink-0"
                   style={{ backgroundColor: card.iconBg }}
                 >
                   {renderIcon(card)}
@@ -233,7 +303,7 @@ export default function CategoryCards() {
 
                 {/* Title */}
                 <h3 
-                  className="text-[17px] sm:text-[18px] md:text-[19px] lg:text-[17.5px] xl:text-[20px] font-extrabold tracking-tight leading-none"
+                  className="text-[16px] sm:text-[18px] md:text-[19px] lg:text-[17px] xl:text-[20px] font-extrabold tracking-tight leading-[1.12] line-clamp-2 break-words"
                   style={{ 
                     color: card.titleColor,
                     fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif"
@@ -244,7 +314,7 @@ export default function CategoryCards() {
                 
                 {/* Subtitle */}
                 <p 
-                  className="text-[8.5px] sm:text-[9px] md:text-[9.5px] lg:text-[8.5px] xl:text-[9px] font-bold tracking-[0.12em] sm:tracking-[0.14em] uppercase mt-0.5 sm:mt-1 mb-1.5 sm:mb-2 line-clamp-1"
+                  className="text-[8.5px] sm:text-[9px] md:text-[9.5px] lg:text-[8.5px] xl:text-[9px] font-bold tracking-[0.12em] uppercase mt-1 mb-1.5 line-clamp-1"
                   style={{ color: card.subtitleColor }}
                 >
                   {card.subtitle}
@@ -252,7 +322,7 @@ export default function CategoryCards() {
 
                 {/* Description */}
                 <p 
-                  className="text-[11.5px] sm:text-[12px] md:text-[12.5px] lg:text-[11px] xl:text-[12px] font-bold leading-[1.25] text-neutral-800 line-clamp-2"
+                  className="text-[11px] sm:text-[11.5px] md:text-[12px] lg:text-[11px] xl:text-[12px] font-bold leading-[1.25] text-neutral-800 line-clamp-2"
                 >
                   {card.headingLine1}
                   <br />
@@ -261,13 +331,13 @@ export default function CategoryCards() {
               </div>
 
               {/* Bottom CTA Button */}
-              <div className="relative z-10 mt-2 sm:mt-3">
+              <div className="relative z-20 pt-2 shrink-0">
                 <Link
                   to={card.url}
                   onClick={(e) => {
                     e.stopPropagation();
                   }}
-                  className="inline-flex items-center gap-1.5 sm:gap-2 group/btn cursor-pointer select-none"
+                  className="inline-flex items-center gap-1.5 sm:gap-2 group/btn cursor-pointer select-none max-w-full"
                 >
                   <span 
                     className="w-6 h-6 sm:w-6.5 sm:h-6.5 lg:w-5.5 lg:h-5.5 xl:w-6.5 xl:h-6.5 rounded-full flex items-center justify-center text-white transition-transform duration-200 group-hover/btn:translate-x-0.5 shrink-0"
@@ -276,32 +346,12 @@ export default function CategoryCards() {
                     <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.2]" />
                   </span>
                   <span 
-                    className="text-[11px] sm:text-[11.5px] md:text-[12px] lg:text-[10px] xl:text-[11.5px] font-bold tracking-tight transition-opacity hover:opacity-85 whitespace-nowrap"
+                    className="text-[11px] sm:text-[11.5px] md:text-[12px] lg:text-[10.5px] xl:text-[11.5px] font-bold tracking-tight transition-opacity hover:opacity-85 truncate"
                     style={{ color: card.titleColor }}
                   >
                     {card.cta}
                   </span>
                 </Link>
-              </div>
-
-              {/* Right Product Imagery with seamless left alpha gradient mask */}
-              <div 
-                className="absolute right-0 bottom-0 top-0 w-[46%] sm:w-[48%] md:w-[50%] lg:w-[46%] xl:w-[50%] pointer-events-none flex items-end justify-end overflow-hidden"
-                style={{
-                  WebkitMaskImage: 'linear-gradient(to right, transparent 0%, black 22%, black 100%)',
-                  maskImage: 'linear-gradient(to right, transparent 0%, black 22%, black 100%)',
-                }}
-              >
-                <img
-                  src={card.image}
-                  alt={card.title}
-                  className="w-full h-full object-contain object-right-bottom group-hover:scale-[1.02] transition-transform duration-300"
-                  style={{ filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.05))' }}
-                  loading="eager"
-                  onError={(e) => {
-                    e.currentTarget.src = '/images/card-agri.png';
-                  }}
-                />
               </div>
             </div>
           );

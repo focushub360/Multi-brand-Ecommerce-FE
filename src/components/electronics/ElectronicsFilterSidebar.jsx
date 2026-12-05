@@ -24,9 +24,14 @@ export default function ElectronicsFilterSidebar({
   onResetFilters,
   categoryCounts = {},
   brandCounts = {},
+  subcategories = [],
   isMobileOpen = false,
   onCloseMobile,
 }) {
+  const displayCategories =
+    Array.isArray(subcategories) && subcategories.length > 0
+      ? ['All', ...subcategories.filter((s) => s !== 'All')]
+      : CATEGORIES;
   const isAnyFilterActive = 
     selectedCategory !== 'All' || 
     priceRange !== 'all' || 
@@ -103,7 +108,7 @@ export default function ElectronicsFilterSidebar({
           Categories
         </h4>
         <div className="space-y-1">
-          {CATEGORIES.map((cat) => {
+          {displayCategories.map((cat) => {
             const isSelected = selectedCategory === cat;
             const count = categoryCounts[cat] || 0;
 

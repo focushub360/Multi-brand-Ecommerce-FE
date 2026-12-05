@@ -23,6 +23,7 @@ import {
   Download
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
+import DealerPageHeader from '../../components/dealer/DealerPageHeader';
 import { 
   getDealerSupportData, 
   getStoredDealerTickets, 
@@ -82,8 +83,6 @@ export default function DealerHelpSupport() {
   const fileInputRef = useRef(null);
   const replyFileInputRef = useRef(null);
 
-  const [supportData, setSupportData] = useState(() => getDealerSupportData(getActiveDealerId()));
-
   const loadTickets = async () => {
     const activeId = getActiveDealerId();
     const list = await fetchDealerSupportTickets(activeId);
@@ -95,7 +94,6 @@ export default function DealerHelpSupport() {
     document.title = 'Dealer Help & Support | GROVE B2B Portal';
     window.scrollTo(0, 0);
     const activeId = getActiveDealerId();
-    setSupportData(getDealerSupportData(activeId));
     setTickets(getStoredDealerTickets(activeId));
     loadTickets();
 
@@ -118,41 +116,6 @@ export default function DealerHelpSupport() {
       window.removeEventListener('grove_dealer_tickets_updated', handleUpdate);
     };
   }, []);
-
-  const contactChannels = [
-    {
-      title: 'Dedicated Account Manager',
-      subtitle: `${supportData?.accountManager?.name || 'Nikhil Varma'} • ${supportData?.accountManager?.role || 'Senior B2B Success'}`,
-      info: supportData?.accountManager?.phone || '+91 91234 56780',
-      action: 'Call Direct',
-      icon: Headset,
-      highlight: true
-    },
-    {
-      title: 'WhatsApp Dispatch Desk',
-      subtitle: 'Instant logistics & manifest queries',
-      info: supportData?.whatsappDesk || '+91 98201 00921',
-      action: 'Chat on WhatsApp',
-      icon: MessageSquare,
-      highlight: false
-    },
-    {
-      title: 'Toll-Free Dealer Helpline',
-      subtitle: 'Mon - Sat (08:00 AM - 08:00 PM)',
-      info: supportData?.helpline || '1800-419-GROVE (47683)',
-      action: 'Call Helpline',
-      icon: PhoneCall,
-      highlight: false
-    },
-    {
-      title: 'Escalations & Claims Email',
-      subtitle: 'Response SLA under 2 business hours',
-      info: supportData?.supportEmail || 'dealersupport@grove.com',
-      action: 'Send Email',
-      icon: Mail,
-      highlight: false
-    }
-  ];
 
   const handleFileUpload = (e, isReply = false) => {
     const files = Array.from(e.target.files || []);
@@ -303,7 +266,7 @@ export default function DealerHelpSupport() {
 
   return (
     <DealerLayout>
-      <div className="max-w-6xl mx-auto flex flex-col gap-6">
+      <div className="flex flex-col w-full gap-6 max-w-7xl">
         {/* Toast Alert */}
         {toastMessage && (
           <div className="fixed bottom-6 right-6 z-50 bg-[#012D1D] text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs sm:text-sm font-semibold animate-fade-in border border-[#AEEECB]/30">
@@ -312,57 +275,10 @@ export default function DealerHelpSupport() {
           </div>
         )}
 
-        {/* Header Bar */}
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#717973]">
-            <Link to="/dealer/overview" className="hover:text-[#012D1D] transition-colors">Home</Link>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span className="text-[#151D18] font-bold">Help & Support</span>
-          </div>
-          <div className="flex items-center gap-3 mt-0.5">
-            <h1 className="text-2xl sm:text-3xl font-bold text-[#012D1D] tracking-tight">
-              Dealer Help & Support
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#AEEECB] text-[#0E5138] text-xs font-bold">
-              Support Desk
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-[#414844]">
-            Raise technical, order, inventory or billing inquiries directly to GROVE platform administration with live response tracking.
-          </p>
-        </div>
-
-        {/* Contact Channels (4 Cards) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {contactChannels.map((c, i) => {
-            const Icon = c.icon;
-            return (
-              <div
-                key={i}
-                className={`rounded-2xl p-5 sm:p-6 shadow-2xs border flex flex-col justify-between transition-all ${
-                  c.highlight
-                    ? 'bg-white border-[#012D1D]/30 ring-1 ring-[#012D1D]/20'
-                    : 'bg-white border-[#C1C8C2]/40 hover:shadow-md'
-                }`}
-              >
-                <div>
-                  <div className="w-10 h-10 rounded-xl bg-[#F3FCF3] flex items-center justify-center text-[#012D1D] mb-3">
-                    <Icon className="w-5 h-5 text-[#012D1D]" />
-                  </div>
-                  <h3 className="font-bold text-sm sm:text-base text-[#151D18]">{c.title}</h3>
-                  <p className="text-xs text-[#717973] mt-1 leading-snug">{c.subtitle}</p>
-                  <div className="mt-3 font-mono text-xs sm:text-sm font-bold text-[#012D1D]">{c.info}</div>
-                </div>
-                <div className="mt-4 pt-3 border-t border-[#C1C8C2]/30">
-                  <span className="text-[#2C694E] text-xs font-bold hover:underline inline-flex items-center gap-1 cursor-pointer">
-                    <span>{c.action}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <DealerPageHeader
+          title="Dealer Help & Support"
+          subtitle="Raise technical, order, inventory or billing inquiries directly to GROVE platform administration with live response tracking."
+        />
 
         {/* Raise Support Ticket Form (Full Width) */}
         <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-2xs border border-[#C1C8C2]/40 flex flex-col gap-4">

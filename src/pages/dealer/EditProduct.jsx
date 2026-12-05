@@ -15,6 +15,8 @@ import {
 import DealerLayout from '../../components/dealer/DealerLayout';
 import { getDealerProductById, fetchDealerProductById, updateDealerProduct, deleteDealerProduct, getDealerStoreSettings } from '../../services/dealerService';
 import { getActiveDealerId, getStoredDealer } from '../../utils/auth';
+import { RETURNABLE_TYPE_OPTIONS, RETURN_WINDOW_OPTIONS, GENERAL_RETURN_REASONS, DAMAGE_ONLY_RETURN_REASONS, normalizeReturnPolicy } from '../../utils/returnPolicy';
+import { fetchLiveSubcategoriesForKey } from '../../utils/categoryRouting';
 
 const SUBCATEGORIES_BY_CATEGORY = {
   'Agriculture & Farming': [
@@ -42,10 +44,11 @@ const SUBCATEGORIES_BY_CATEGORY = {
     'Filters, Belts & Bearings'
   ],
   'Groceries': [
-    'Organic Staples & Grains',
-    'Cold Pressed Oils',
-    'Farm Fresh Pulses',
-    'Spices & Seasonings'
+    'Fresh Produce & Vegetables',
+    'Grains, Pulses & Rice',
+    'Cold-Pressed Oils & Ghee',
+    'Spices & Condiments',
+    'Dairy & Pantry Staples'
   ]
 };
 
@@ -63,13 +66,32 @@ export default function EditProduct() {
     dealerSettings?.primaryCategory ||
     (storedDealer?.email?.includes('hub') ? 'Electronics & Gadgets' : 'Agriculture & Farming');
 
-  const availableSubcategories = SUBCATEGORIES_BY_CATEGORY[authorizedCategory] || SUBCATEGORIES_BY_CATEGORY['Agriculture & Farming'];
+  const fallbackSubcategories =
+    SUBCATEGORIES_BY_CATEGORY[authorizedCategory] || SUBCATEGORIES_BY_CATEGORY['Agriculture & Farming'];
+  const [availableSubcategories, setAvailableSubcategories] = useState(fallbackSubcategories);
+
+  useEffect(() => {
+    let mounted = true;
+    fetchLiveSubcategoriesForKey(authorizedCategory)
+      .then(({ subcategories }) => {
+        if (mounted && subcategories.length > 0) {
+          setAvailableSubcategories(subcategories);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [authorizedCategory]);
 
   const [product, setProduct] = useState(null);
   const [formData, setFormData] = useState(null);
   const [specsOpen, setSpecsOpen] = useState(true);
   const [errors, setErrors] = useState({});
+  const [saveError, setSaveError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const fileInputRef = useRef(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const populateForm = (found) => {
     setProduct(found);
@@ -88,6 +110,12 @@ export default function EditProduct() {
       material: found.specs?.material || '',
       pipeSize: found.specs?.pipeSize || '',
       flowRate: found.specs?.flowRate || '',
+      returnType: normalizeReturnPolicy(found.returnPolicy).returnType,
+      allowedReturnTypes: normalizeReturnPolicy(found.returnPolicy).allowedReturnTypes,
+      allowedReturnReasons: normalizeReturnPolicy(found.returnPolicy).allowedReturnReasons.length > 0
+        ? normalizeReturnPolicy(found.returnPolicy).allowedReturnReasons
+        : DAMAGE_ONLY_RETURN_REASONS,
+      returnWindowDays: normalizeReturnPolicy(found.returnPolicy).returnWindowDays,
       images: found.images && found.images.length > 0 ? found.images : [found.image || '/images/card-agri-clean.png']
     });
   };
@@ -134,9 +162,6 @@ export default function EditProduct() {
     );
   }
 
-  const fileInputRef = useRef(null);
-  const [isDragging, setIsDragging] = useState(false);
-
   const handleRemoveImage = (index) => {
     setFormData((prev) => ({
       ...prev,
@@ -153,7 +178,7 @@ export default function EditProduct() {
           const canvas = document.createElement('canvas');
           let width = img.width;
           let height = img.height;
-          const maxDim = 1200;
+          const maxDim = 900;
 
           if (width > maxDim || height > maxDim) {
             if (width > height) {
@@ -171,7 +196,7 @@ export default function EditProduct() {
           ctx.drawImage(img, 0, 0, width, height);
 
           // Export compressed JPEG base64 Data URL
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
           resolve(dataUrl);
         };
         img.onerror = () => reject(new Error('Failed to load image for compression'));
@@ -242,6 +267,7 @@ export default function EditProduct() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    setSaveError('');
     if (!validate()) return;
     setIsSaving(true);
 
@@ -269,6 +295,12 @@ export default function EditProduct() {
         pipeSize: formData.pipeSize,
         flowRate: formData.flowRate
       },
+      returnPolicy: {
+        returnType: (formData.allowedReturnTypes?.includes('NO_RETURN') ? 'NO_RETURN' : formData.allowedReturnTypes?.[0]) || formData.returnType || 'RETURN_AND_REFUND',
+        allowedReturnTypes: formData.allowedReturnTypes?.length ? formData.allowedReturnTypes : [formData.returnType || 'RETURN_AND_REFUND'],
+        allowedReturnReasons: formData.allowedReturnTypes?.includes('NO_RETURN') ? [] : (formData.allowedReturnReasons || []),
+        returnWindowDays: formData.allowedReturnTypes?.includes('NO_RETURN') ? 0 : Number(formData.returnWindowDays || 7)
+      },
       image: formData.images[0] || '/images/card-agri-clean.png',
       images: formData.images
     };
@@ -281,8 +313,8 @@ export default function EditProduct() {
       navigate('/dealer/products');
     } catch (err) {
       console.error('Error updating product:', err);
+      setSaveError(err.message || 'Failed to save product changes to the server. Please verify your inputs and try again.');
       setIsSaving(false);
-      navigate('/dealer/products');
     }
   };
 
@@ -339,10 +371,17 @@ export default function EditProduct() {
               className="h-10 px-5 rounded-xl bg-[#1B4332] text-white font-bold text-xs shadow-sm hover:bg-[#012D1D] active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
-              <span>Save Changes</span>
+              <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
             </button>
           </div>
         </div>
+
+        {saveError && (
+          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{saveError}</span>
+          </div>
+        )}
 
         {/* 2-Column Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -492,6 +531,9 @@ export default function EditProduct() {
                     onChange={(e) => setFormData({ ...formData, subcategory: e.target.value })}
                     className="w-full h-11 px-3.5 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-xs sm:text-sm text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E] cursor-pointer"
                   >
+                    {formData.subcategory && !availableSubcategories.includes(formData.subcategory) && (
+                      <option value={formData.subcategory}>{formData.subcategory}</option>
+                    )}
                     {availableSubcategories.map((sub) => (
                       <option key={sub} value={sub}>{sub}</option>
                     ))}
@@ -616,6 +658,125 @@ export default function EditProduct() {
                   {formData.status === 'active' ? 'Active' : 'Draft'}
                 </span>
               </div>
+            </div>
+
+            {/* Return & Replacement Policy card */}
+            <div className="bg-white border border-[#C1C8C2]/40 rounded-2xl p-5 shadow-2xs flex flex-col gap-3.5">
+              <div className="pb-2 border-b border-neutral-100">
+                <h3 className="text-xs font-bold text-[#151D18]">Return &amp; Replacement Policy</h3>
+                <p className="text-[11px] text-[#717973] mt-0.5">Select one or more return options for buyers</p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {RETURNABLE_TYPE_OPTIONS.map((opt) => {
+                  const selected = (formData.allowedReturnTypes || []).includes(opt.value);
+                  return (
+                    <label
+                      key={opt.value}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[#EDF6ED] border-[#2C694E]/40 text-[#012D1D]'
+                          : 'bg-neutral-50 border-neutral-200/70 text-neutral-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => {
+                          const current = (formData.allowedReturnTypes || []).filter((t) => t !== 'NO_RETURN');
+                          const next = selected
+                            ? current.filter((t) => t !== opt.value)
+                            : [...current, opt.value];
+                          const finalTypes = next.length > 0 ? next : ['NO_RETURN'];
+                          setFormData({
+                            ...formData,
+                            allowedReturnTypes: finalTypes,
+                            returnType: finalTypes[0],
+                            returnWindowDays: finalTypes.includes('NO_RETURN') ? 0 : (formData.returnWindowDays || 7)
+                          });
+                        }}
+                        className="w-4 h-4 rounded border-neutral-300 text-[#1B4332] focus:ring-[#1B4332]"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
+
+                <label
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                    (formData.allowedReturnTypes || []).includes('NO_RETURN')
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-neutral-50 border-neutral-200/70 text-neutral-600'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={(formData.allowedReturnTypes || []).includes('NO_RETURN')}
+                    onChange={(e) => {
+                      const next = e.target.checked ? ['NO_RETURN'] : ['RETURN_AND_REFUND'];
+                      setFormData({
+                        ...formData,
+                        allowedReturnTypes: next,
+                        returnType: next[0],
+                        returnWindowDays: e.target.checked ? 0 : 7
+                      });
+                    }}
+                    className="w-4 h-4 rounded border-neutral-300 text-amber-700 focus:ring-amber-600"
+                  />
+                  <span>No Returns (Final Sale)</span>
+                </label>
+              </div>
+
+              {!(formData.allowedReturnTypes || []).includes('NO_RETURN') && (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-semibold text-[#717973]">Return Window (Days from Delivery)</label>
+                    <select
+                      value={formData.returnWindowDays}
+                      onChange={(e) => setFormData({ ...formData, returnWindowDays: Number(e.target.value) })}
+                      className="h-10 px-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-xs font-semibold text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E]"
+                    >
+                      {RETURN_WINDOW_OPTIONS.map((d) => (
+                        <option key={d} value={d}>{d} Days</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    <label className="text-[11px] font-semibold text-[#717973]">Allowed Return Reasons (Shown to Buyer)</label>
+                    <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-1">
+                      {GENERAL_RETURN_REASONS.map((reasonText) => {
+                        const checked = (formData.allowedReturnReasons || []).includes(reasonText);
+                        return (
+                          <label
+                            key={reasonText}
+                            className={`flex items-center gap-2 p-2 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                              checked
+                                ? 'bg-[#EDF6ED] border-[#2C694E]/40 text-[#012D1D]'
+                                : 'bg-neutral-50 border-neutral-200/70 text-neutral-600'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                const cur = formData.allowedReturnReasons || [];
+                                const next = checked
+                                  ? cur.filter((r) => r !== reasonText)
+                                  : [...cur, reasonText];
+                                if (next.length === 0) return;
+                                setFormData({ ...formData, allowedReturnReasons: next });
+                              }}
+                              className="w-3.5 h-3.5 rounded border-neutral-300 text-[#1B4332] focus:ring-[#1B4332]"
+                            />
+                            <span>{reasonText}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Preview Card */}

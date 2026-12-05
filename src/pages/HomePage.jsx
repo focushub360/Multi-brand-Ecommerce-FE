@@ -5,9 +5,10 @@ import CategoryCollectionSection from '../components/CategoryCollectionSection';
 import PromoBanner from '../components/PromoBanner';
 import TrustSection from '../components/TrustSection';
 import BecomeDealerSection from '../components/BecomeDealerSection';
-import NewsletterSection from '../components/NewsletterSection';
+import MarketplaceSupportSection from '../components/MarketplaceSupportSection';
 import Footer from '../components/Footer';
 import { productsApi, categoriesApi } from '../services/apiClient.js';
+import { resolveBuiltInCategoryKey, getBuiltInCategoryPath } from '../utils/categoryRouting';
 
 const KNOWN_CONFIGS = {
   agriculture: {
@@ -85,7 +86,7 @@ export default function HomePage() {
         : [];
 
       const normalizeProd = (p) => ({
-        id: p.sku?.toLowerCase() || p.slug || p.id || p._id,
+        id: p._id || p.id || p.slug || p.sku?.toLowerCase(),
         name: p.name,
         category: p.categoryName || p.category,
         price: `₹${Number(p.price).toLocaleString('en-IN')}`,
@@ -100,14 +101,15 @@ export default function HomePage() {
       // If categories fetched from DB, build sections dynamically
       const activeCats = rawCats.length > 0 ? rawCats : [
         { name: 'Agriculture & Farming', slug: 'agriculture' },
-        { name: 'Electronics & Gadgets', slug: 'electronics' },
         { name: 'Automotive & Spare Parts', slug: 'automotive' },
+        { name: 'Electronics & Gadgets', slug: 'electronics' },
         { name: 'Groceries', slug: 'groceries' }
       ];
 
       const builtSections = activeCats.map((cat, idx) => {
         const slug = (cat.slug || '').toLowerCase();
-        const known = KNOWN_CONFIGS[slug];
+        const builtInKey = resolveBuiltInCategoryKey(slug || cat.name, cat.icon);
+        const known = KNOWN_CONFIGS[builtInKey];
         const palette = known || EXTRA_PALETTES[idx % EXTRA_PALETTES.length];
 
         const catKeywords = (cat.name || '').toLowerCase().split(/[\s&,-]+/).filter((k) => k.length > 2);
@@ -128,7 +130,7 @@ export default function HomePage() {
           title: known?.title || `${cat.name} Collection`,
           subtitle: known?.subtitle || cat.description || `Explore top products in ${cat.name}.`,
           viewAllText: known?.viewAllText || `View All ${cat.name}`,
-          viewAllHref: known?.viewAllHref || `/category/${slug}`,
+          viewAllHref: known?.viewAllHref || getBuiltInCategoryPath(slug || cat.name, cat.icon),
           accentColor: palette.accentColor,
           tagColor: palette.tagColor,
           tagBg: palette.tagBg,
@@ -145,7 +147,7 @@ export default function HomePage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-[#F7F3EA] text-neutral-900 overflow-x-hidden font-sans">
+    <main className="min-h-screen bg-[#FAF9F6] text-neutral-900 overflow-x-hidden font-sans">
       {/* 1 & 2: Navbar, Hero, SearchBar, and Category Cards */}
       <Hero />
 
@@ -153,8 +155,12 @@ export default function HomePage() {
       <BestSellers />
 
       {/* 4+: Dynamic Category Collection Sections for all categories in DB */}
-      {sections.map((sec) => (
-        <CategoryCollectionSection key={sec.id} {...sec} />
+      {sections.map((sec, idx) => (
+        <CategoryCollectionSection
+          key={sec.id}
+          {...sec}
+          bgClass={idx % 2 === 0 ? 'bg-[#FAF9F6]' : 'bg-white'}
+        />
       ))}
 
       {/* Promotional Offer Banner */}
@@ -166,8 +172,8 @@ export default function HomePage() {
       {/* Become a Dealer Section */}
       <BecomeDealerSection />
 
-      {/* Newsletter Subscription Section */}
-      <NewsletterSection />
+      {/* Buyer & Order Support Section */}
+      <MarketplaceSupportSection />
 
       {/* Complete Footer */}
       <Footer />

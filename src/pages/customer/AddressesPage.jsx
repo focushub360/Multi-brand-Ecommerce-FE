@@ -104,7 +104,7 @@ export default function AddressesPage() {
             <button
               type="button"
               onClick={() => {
-                if (window.history.length > 1) navigate(-1);
+                if (window.history.state?.idx > 0) navigate(-1);
                 else navigate('/');
               }}
               className="p-2 sm:p-2.5 rounded-xl bg-white border border-gray-200 text-gray-700 hover:text-gray-950 hover:bg-gray-50 active:scale-95 shadow-2xs transition-all cursor-pointer flex items-center justify-center shrink-0"

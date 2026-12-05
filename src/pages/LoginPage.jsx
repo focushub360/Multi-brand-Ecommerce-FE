@@ -114,6 +114,9 @@ export default function LoginPage() {
         }, 700);
       } else if (userRole === 'dealer') {
         const needsPasswordReset = Boolean(matchedUser.mustChangePassword);
+        const needsOnboarding =
+          needsPasswordReset ||
+          (matchedUser.status === 'PENDING_KYC' && !matchedUser.onboardingConfirmed);
 
         // Authenticate dealer session in localStorage (strictly no password)
         setStoredDealer({
@@ -128,14 +131,19 @@ export default function LoginPage() {
             'DEALER_001'
           ),
           primaryCategory: matchedUser.primaryCategory,
+          status: matchedUser.status,
+          bankVerificationStatus: matchedUser.bankVerificationStatus,
+          onboardingConfirmed: Boolean(matchedUser.onboardingConfirmed),
           mustChangePassword: needsPasswordReset,
           token: matchedUser.token
         });
 
-        if (needsPasswordReset) {
+        if (needsOnboarding) {
           setLoginSuccess({
             name: matchedUser.name,
-            targetText: 'Temporary password verified. Please set your permanent password...'
+            targetText: needsPasswordReset
+              ? 'Temporary password verified. Please set your permanent password...'
+              : 'Please complete your dealership onboarding setup...'
           });
 
           setTimeout(() => {
@@ -148,7 +156,7 @@ export default function LoginPage() {
           });
 
           setTimeout(() => {
-            navigate('/dealer/dashboard', { replace: true });
+            navigate('/dealer/overview', { replace: true });
           }, 700);
         }
       } else if (userRole === 'admin') {
@@ -216,14 +224,18 @@ export default function LoginPage() {
           GROVE
         </Link>
 
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-neutral-600 hover:text-[#1B4332] transition-colors"
+        <button
+          type="button"
+          onClick={() => {
+            if (window.history.state?.idx > 0) navigate(-1);
+            else navigate('/');
+          }}
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-neutral-600 hover:text-[#1B4332] transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span className="hidden min-[380px]:inline">Back to Marketplace</span>
+          <span className="hidden min-[380px]:inline">Back</span>
           <span className="min-[380px]:hidden">Back</span>
-        </Link>
+        </button>
       </div>
 
       {/* Main Authentication Grid */}

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { productsApi } from '../services/apiClient.js';
+import { fetchLiveSubcategoriesForKey } from '../utils/categoryRouting';
 import ElectronicsHero from '../components/electronics/ElectronicsHero';
 import ElectronicsCategoryFilters from '../components/electronics/ElectronicsCategoryFilters';
 import ElectronicsFilterSidebar from '../components/electronics/ElectronicsFilterSidebar';
@@ -28,6 +29,9 @@ export default function ElectronicsPage() {
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [productsList, setProductsList] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [liveSubcategories, setLiveSubcategories] = useState([]);
+  const [liveSubcategoryItems, setLiveSubcategoryItems] = useState([]);
+  const [liveCategoryImage, setLiveCategoryImage] = useState('/images/card-electronics.png');
 
   const { wishlist, toggleWishlist } = useWishlist();
   const { addToCart, totalCartCount, lastAddedItem } = useCart();
@@ -38,10 +42,21 @@ export default function ElectronicsPage() {
     document.title = 'Electronics & Gadgets Marketplace | GROVE Tech';
     window.scrollTo(0, 0);
 
-    // Fetch live products from backend MongoDB
+    let mounted = true;
     setIsLoading(true);
-    productsApi.getAll({ category: 'Electronics & Gadgets', limit: 100 })
+
+    fetchLiveSubcategoriesForKey('electronics')
+      .then(({ category, subcategories, subcategoryItems }) => {
+        if (!mounted) return 'Electronics & Gadgets';
+        if (subcategories.length > 0) setLiveSubcategories(subcategories);
+        if (subcategoryItems?.length > 0) setLiveSubcategoryItems(subcategoryItems);
+        if (category?.image) setLiveCategoryImage(category.image);
+        return category?.name || 'Electronics & Gadgets';
+      })
+      .catch(() => 'Electronics & Gadgets')
+      .then((catName) => productsApi.getAll({ category: catName, limit: 100 }))
       .then((res) => {
+        if (!mounted) return;
         const serverProds = Array.isArray(res) ? res : (res?.products || res?.data || []);
         if (serverProds.length > 0) {
           const normalized = serverProds.map((p) => ({
@@ -50,7 +65,7 @@ export default function ElectronicsPage() {
             originalPrice: p.originalPrice || p.mrp || p.price,
             category: p.subcategory || p.categoryName || 'Electronics',
             inStock: (p.stock !== undefined ? p.stock > 0 : true) && p.inStock !== false,
-            seller: p.seller || { name: p.dealerName || 'Apex Machinery & Equipment' },
+            seller: p.seller || { name: p.dealer?.businessName || p.dealerName || 'Apex Machinery & Equipment' },
             stockStatus: p.stockStatus || (p.stock > 10 ? 'In Stock' : p.stock > 0 ? 'Limited Stock' : 'Out of Stock'),
             images: p.images?.length > 0 ? p.images : [p.image]
           }));
@@ -61,8 +76,12 @@ export default function ElectronicsPage() {
         console.warn('Failed to load electronics products from backend API, using local seed:', err.message);
       })
       .finally(() => {
-        setIsLoading(false);
+        if (mounted) setIsLoading(false);
       });
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   // Compute category counts for badges
@@ -249,6 +268,9 @@ export default function ElectronicsPage() {
           selectedCategory={selectedCategory}
           onSelectCategory={handleCategorySelect}
           categoryCounts={categoryCounts}
+          subcategories={liveSubcategories}
+          subcategoryItems={liveSubcategoryItems}
+          categoryImage={liveCategoryImage}
         />
 
         {/* 3. Product Catalog with Filter Sidebar + Responsive 3-Column Grid */}
@@ -276,6 +298,7 @@ export default function ElectronicsPage() {
               onResetFilters={handleResetFilters}
               categoryCounts={categoryCounts}
               brandCounts={brandCounts}
+              subcategories={liveSubcategories}
               isMobileOpen={isMobileFiltersOpen}
               onCloseMobile={() => setIsMobileFiltersOpen(false)}
             />

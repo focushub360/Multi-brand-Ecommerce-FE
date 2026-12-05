@@ -5,34 +5,22 @@ import ProductCard from './ProductCard';
 
 export default function CategoryCollectionSection({
   id,
-  tag,
   title,
   subtitle,
   viewAllText,
   viewAllHref,
   accentColor,
-  tagColor,
-  tagBg,
   products,
-  bgClass = "bg-[#F7F3EA]",
+  bgClass = "bg-[#FAF9F6]",
 }) {
   const isInternal = viewAllHref && viewAllHref.startsWith('/');
 
   return (
-    <section id={id} className={`w-full ${bgClass} py-6 sm:py-7 md:py-8 border-b border-neutral-200/50`}>
+    <section id={id} className={`w-full ${bgClass} py-8 sm:py-9 md:py-10 border-b border-neutral-200/50`}>
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16">
         {/* Section Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-3.5 md:pb-4 border-b border-neutral-200/60">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span 
-                className="text-[9.5px] sm:text-[10px] md:text-[10.5px] font-extrabold tracking-[0.14em] uppercase px-2.5 py-0.5 rounded-full"
-                style={{ backgroundColor: tagBg, color: tagColor }}
-              >
-                {tag}
-              </span>
-            </div>
-
             <h2 
               className="text-[22px] sm:text-[26px] md:text-[30px] lg:text-[34px] font-extrabold text-neutral-900 tracking-[-0.025em] leading-tight"
               style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif" }}

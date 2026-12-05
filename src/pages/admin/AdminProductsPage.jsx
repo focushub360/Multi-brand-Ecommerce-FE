@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
+import ProductInspectReviewsModal from '../../components/shared/ProductInspectReviewsModal';
 import {
   getAdminProducts,
   getAdminCategories,
@@ -18,16 +21,25 @@ import {
   Trash2,
   Check,
   Ban,
-  Store
+  Store,
+  Eye
 } from 'lucide-react';
 
 export default function AdminProductsPage() {
+  const [searchParams] = useSearchParams();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
+
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q !== null) setSearchQuery(q);
+  }, [searchParams]);
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [dealerFilter, setDealerFilter] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modals
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -35,6 +47,7 @@ export default function AdminProductsPage() {
   const [isAddEditOpen, setIsAddEditOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
+  const [inspectProduct, setInspectProduct] = useState(null);
 
   // Form State
   const initialForm = {
@@ -65,7 +78,7 @@ export default function AdminProductsPage() {
     document.title = 'Product Management | GROVE Admin';
     window.scrollTo(0, 0);
     loadData();
-    syncAdminDataFromApi().then(() => {
+    syncAdminDataFromApi(true).then(() => {
       loadData();
     }).catch(() => {});
   }, []);
@@ -86,9 +99,10 @@ export default function AdminProductsPage() {
       const q = searchQuery.toLowerCase().trim();
       const matchSearch =
         !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        p.dealerName.toLowerCase().includes(q);
+        String(p.name || '').toLowerCase().includes(q) ||
+        String(p.sku || '').toLowerCase().includes(q) ||
+        String(p.brand || '').toLowerCase().includes(q) ||
+        String(p.dealerName || '').toLowerCase().includes(q);
 
       const matchCat = categoryFilter === 'All' || p.category === categoryFilter;
       const matchStatus = statusFilter === 'All' || p.status === statusFilter;
@@ -98,15 +112,32 @@ export default function AdminProductsPage() {
     });
   }, [products, searchQuery, categoryFilter, statusFilter, dealerFilter]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, categoryFilter, statusFilter, dealerFilter, pageSize]);
+
+  const paginatedProducts = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredProducts.slice(start, start + pageSize);
+  }, [filteredProducts, currentPage, pageSize]);
+
   // Handlers
   const handleOpenEdit = (prod, e) => {
     if (e) e.stopPropagation();
     setFormData({
-      ...prod,
-      price: String(prod.price),
-      mrp: String(prod.mrp),
-      stock: String(prod.stock),
-      threshold: String(prod.threshold)
+      id: prod._id || prod.id,
+      name: prod.name || '',
+      sku: prod.sku || '',
+      category: prod.category || prod.categoryName || '',
+      subcategory: prod.subcategory || '',
+      brand: prod.brand || '',
+      price: String(prod.price ?? ''),
+      mrp: String(prod.mrp ?? prod.price ?? ''),
+      stock: String(prod.stock ?? 0),
+      threshold: String(prod.threshold ?? 10),
+      status: prod.status || 'Active',
+      description: prod.description || '',
+      dealerName: prod.dealerName || prod.dealer?.businessName || ''
     });
     setIsEditing(true);
     setFormError('');
@@ -117,12 +148,19 @@ export default function AdminProductsPage() {
     e.preventDefault();
     setFormError('');
 
+    const priceNum = Number(formData.price);
+    const mrpNum = Number(formData.mrp) || priceNum;
+
     if (!formData.name.trim()) {
       setFormError('Product title is required.');
       return;
     }
-    if (!formData.price || Number(formData.price) <= 0) {
+    if (!priceNum || priceNum <= 0) {
       setFormError('Valid selling price is required.');
+      return;
+    }
+    if (mrpNum < priceNum) {
+      setFormError('MRP cannot be lower than the selling price.');
       return;
     }
 
@@ -131,13 +169,22 @@ export default function AdminProductsPage() {
       return;
     }
     try {
-      await updateAdminProduct(formData.id, {
-        ...formData,
-        price: Number(formData.price),
-        mrp: Number(formData.mrp) || Number(formData.price),
-        threshold: Number(formData.threshold) || 10
-      });
-      showToast(`Updated product: ${formData.name}`);
+      const payload = {
+        name: formData.name.trim(),
+        price: priceNum,
+        mrp: mrpNum,
+        stock: Math.max(0, parseInt(formData.stock, 10) || 0),
+        threshold: Math.max(0, parseInt(formData.threshold, 10) || 10),
+        status: formData.status || 'Active'
+      };
+      if (formData.sku?.trim()) payload.sku = formData.sku.trim();
+      if (formData.category?.trim()) payload.category = formData.category.trim();
+      if (formData.subcategory?.trim()) payload.subcategory = formData.subcategory.trim();
+      if (formData.brand !== undefined) payload.brand = formData.brand.trim();
+      if (formData.description !== undefined) payload.description = formData.description.trim();
+
+      await updateAdminProduct(formData.id, payload);
+      showToast(`Updated product: ${payload.name}`);
       await syncAdminDataFromApi();
       loadData();
       setIsAddEditOpen(false);
@@ -319,14 +366,14 @@ export default function AdminProductsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#C1C8C2]/30">
-              {filteredProducts.length === 0 ? (
+              {paginatedProducts.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="py-10 text-center text-[#717973]">
                     No products found matching filters.
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((prod) => (
+                paginatedProducts.map((prod) => (
                   <tr
                     key={prod.id}
                     onClick={() => {
@@ -420,6 +467,18 @@ export default function AdminProductsPage() {
 
                         <button
                           type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInspectProduct(prod);
+                          }}
+                          className="p-1.5 rounded-lg text-[#717973] hover:text-[#012D1D] hover:bg-[#F3FCF3]"
+                          title="Inspect Product & Reviews"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={(e) => handleOpenEdit(prod, e)}
                           className="p-1.5 rounded-lg text-[#717973] hover:text-[#012D1D] hover:bg-[#F3FCF3]"
                           title="Edit Product"
@@ -443,6 +502,13 @@ export default function AdminProductsPage() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          currentPage={currentPage}
+          totalItems={filteredProducts.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Product Detail Modal */}
@@ -657,6 +723,13 @@ export default function AdminProductsPage() {
           </div>
         </div>
       )}
+
+      <ProductInspectReviewsModal
+        isOpen={Boolean(inspectProduct)}
+        product={inspectProduct}
+        mode="admin"
+        onClose={() => setInspectProduct(null)}
+      />
     </AdminLayout>
   );
 }

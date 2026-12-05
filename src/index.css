@@ -54,6 +54,13 @@
 html {
   scroll-behavior: smooth;
   font-family: var(--font-sans);
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  overflow-x: clip;
+}
+
+body {
+  overflow-x: clip;
 }
 
 ::selection {

@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { authApi, categoriesApi } from '../services/apiClient.js';
+import { INDIAN_STATES, INDIAN_STATES_DISTRICTS } from '../constants/indianStatesDistricts.js';
+import { loadFormDraft, saveFormDraft, clearFormDraft } from '../utils/formDraft';
 import { 
   Building2, 
   UserCheck, 
@@ -18,48 +20,41 @@ import {
   Sparkles 
 } from 'lucide-react';
 
-const INDIAN_STATES = [
-  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh',
-  'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand',
-  'Karnataka', 'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur',
-  'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab',
-  'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura',
-  'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Delhi (NCR)',
-  'Jammu & Kashmir', 'Ladakh', 'Puducherry', 'Other Union Territory'
-];
+const BECOME_DEALER_DRAFT_KEY = 'grove_become_dealer_draft';
+const INITIAL_DEALER_FORM = {
+  // Section A: Business Information
+  businessName: '',
+  businessType: '',
+  businessCategory: '',
+  businessEmail: '',
+  businessPhone: '',
+  businessAddress: '',
+  city: '',
+  state: '',
+  pincode: '',
+
+  // Section B: Owner Information
+  ownerName: '',
+  ownerPhone: '',
+  ownerEmail: '',
+
+  // Section C: Business Verification
+  gstin: '',
+  regNumber: '',
+  yearsInBusiness: '',
+  brandsHandled: '',
+  businessDescription: '',
+
+  // Terms
+  agreedToTerms: false
+};
 
 export default function BecomeDealerPage() {
   const formRef = useRef(null);
   const [searchParams] = useSearchParams();
   const [categories, setCategories] = useState([]);
 
-  const [formData, setFormData] = useState({
-    // Section A: Business Information
-    businessName: '',
-    businessType: '',
-    businessCategory: '',
-    businessEmail: '',
-    businessPhone: '',
-    businessAddress: '',
-    city: '',
-    state: '',
-    pincode: '',
-
-    // Section B: Owner Information
-    ownerName: '',
-    ownerPhone: '',
-    ownerEmail: '',
-
-    // Section C: Business Verification
-    gstin: '',
-    regNumber: '',
-    yearsInBusiness: '',
-    brandsHandled: '',
-    businessDescription: '',
-
-    // Terms
-    agreedToTerms: false
-  });
+  const [formData, setFormData] = useState(() => loadFormDraft(BECOME_DEALER_DRAFT_KEY, INITIAL_DEALER_FORM));
 
   const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState('');
@@ -78,8 +73,11 @@ export default function BecomeDealerPage() {
       .then((res) => {
         if (!isMounted) return;
         const raw = res?.data || res?.categories || (Array.isArray(res) ? res : []);
-        if (Array.isArray(raw) && raw.length > 0) {
-          setCategories(raw);
+        const activeCategories = Array.isArray(raw)
+          ? raw.filter((c) => c && c.name && c.status !== 'Inactive')
+          : [];
+        if (activeCategories.length > 0) {
+          setCategories(activeCategories);
         }
       })
       .catch((err) => {
@@ -98,6 +96,12 @@ export default function BecomeDealerPage() {
       }));
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!submissionStatus) {
+      saveFormDraft(BECOME_DEALER_DRAFT_KEY, formData);
+    }
+  }, [formData, submissionStatus]);
 
   const [autoFillToast, setAutoFillToast] = useState(null);
 
@@ -134,7 +138,7 @@ export default function BecomeDealerPage() {
         businessEmail: `dealer.apex${randomSuffix}@gmail.com`,
         businessPhone: randomPhone,
         businessAddress: 'Shop 104, City Plaza Mall, MG Road',
-        city: 'Bengaluru',
+        city: 'Bengaluru Urban',
         state: 'Karnataka',
         pincode: '560001',
         ownerName: 'Vikram Sundaram',
@@ -154,7 +158,7 @@ export default function BecomeDealerPage() {
         businessEmail: `dealer.speedway${randomSuffix}@gmail.com`,
         businessPhone: randomPhone,
         businessAddress: 'Sector 18, Transport Nagar, GT Road',
-        city: 'Delhi (NCR)',
+        city: 'North Delhi',
         state: 'Delhi (NCR)',
         pincode: '110036',
         ownerName: 'Harpreet Singh',
@@ -165,6 +169,26 @@ export default function BecomeDealerPage() {
         yearsInBusiness: '10+ years',
         brandsHandled: 'Bosch, Tata Motors Genuine Spares, Mahindra Parts, Castrol, MRF',
         businessDescription: 'Multi-brand automotive and commercial vehicle parts distributor with a 25,000 sq.ft regional logistics warehouse and wholesale retail network.',
+        agreedToTerms: true
+      },
+      'Groceries': {
+        businessName: `HarvestBasket Organic Grocers ${randomSuffix}`,
+        businessType: 'Authorized Dealer',
+        businessCategory: 'Groceries',
+        businessEmail: `dealer.harvest${randomSuffix}@gmail.com`,
+        businessPhone: randomPhone,
+        businessAddress: 'Unit 9, APMC Agri-Food Market Yard, Gultekdi',
+        city: 'Pune',
+        state: 'Maharashtra',
+        pincode: '411037',
+        ownerName: 'Ananya Deshmukh',
+        ownerPhone: randomPhone,
+        ownerEmail: `ananya.deshmukh${randomSuffix}@gmail.com`,
+        gstin: `27ABCDE${randomGstinDigits}F1Z5`,
+        regNumber: `UDYAM-MH-12-00${randomSuffix}`,
+        yearsInBusiness: '5 to 10 years',
+        brandsHandled: 'FreshHarvest Farms, GreenBasket, PurePress Naturals, SpiceRoot',
+        businessDescription: 'FSSAI-certified regional grocery and organic pantry distributor supplying unpolished pulses, wood-pressed oils, and farm-fresh produce.',
         agreedToTerms: true
       }
     };
@@ -196,6 +220,13 @@ export default function BecomeDealerPage() {
       cleanVal = value.toUpperCase().trim().slice(0, 15);
     }
 
+    if (name === 'state') {
+      setFormData((prev) => ({ ...prev, state: cleanVal, city: '' }));
+      setErrors((prev) => ({ ...prev, state: '', city: '' }));
+      if (apiError) setApiError('');
+      return;
+    }
+
     setFormData((prev) => ({ ...prev, [name]: cleanVal }));
 
     if (errors[name]) {
@@ -205,6 +236,8 @@ export default function BecomeDealerPage() {
       setApiError('');
     }
   };
+
+  const availableDistricts = formData.state ? (INDIAN_STATES_DISTRICTS[formData.state] || []) : [];
 
   const validate = () => {
     const newErrors = {};
@@ -232,11 +265,11 @@ export default function BecomeDealerPage() {
     if (!formData.businessAddress.trim()) {
       newErrors.businessAddress = 'Registered business address is required.';
     }
-    if (!formData.city.trim()) {
-      newErrors.city = 'City or town is required.';
-    }
     if (!formData.state) {
       newErrors.state = 'Please select your state.';
+    }
+    if (!formData.city.trim()) {
+      newErrors.city = 'Please select your district.';
     }
     if (!formData.pincode) {
       newErrors.pincode = '6-digit pincode is required.';
@@ -282,16 +315,17 @@ export default function BecomeDealerPage() {
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return newErrors;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
 
-    if (!validate()) {
+    const validationErrors = validate();
+    if (Object.keys(validationErrors).length > 0) {
       // Scroll to the first error
-      const firstErrorKey = Object.keys(errors)[0];
+      const firstErrorKey = Object.keys(validationErrors)[0];
       if (firstErrorKey) {
         const el = document.getElementById(firstErrorKey);
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -324,6 +358,7 @@ export default function BecomeDealerPage() {
       };
 
       const res = await authApi.registerDealer(payload);
+      clearFormDraft(BECOME_DEALER_DRAFT_KEY);
       setIsSubmitting(false);
       setSubmissionStatus(res?.dealerCode || 'submitted');
       if (formRef.current) {
@@ -332,29 +367,32 @@ export default function BecomeDealerPage() {
     } catch (apiErr) {
       console.warn('Backend dealer registration error:', apiErr.message);
       setIsSubmitting(false);
-      const errorMsg = apiErr.message || 'Dealer email already exists.';
+      const errorMsg = apiErr.message || 'Unable to submit dealer application. Please try again.';
       setApiError(errorMsg);
 
-      if (errorMsg.toLowerCase().includes('email') || apiErr.status === 409) {
+      const lowerMsg = errorMsg.toLowerCase();
+      if (lowerMsg.includes('email')) {
         setErrors((prev) => ({
           ...prev,
-          businessEmail: 'Dealer email already exists.'
+          businessEmail: errorMsg
         }));
         const emailInput = document.getElementById('businessEmail');
         if (emailInput) {
           emailInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
           emailInput.focus();
         }
-      } else if (errorMsg.toLowerCase().includes('gstin')) {
+      } else if (lowerMsg.includes('gstin')) {
         setErrors((prev) => ({
           ...prev,
-          gstin: 'A dealership with this GSTIN is already registered.'
+          gstin: errorMsg
         }));
         const gstinInput = document.getElementById('gstin');
         if (gstinInput) {
           gstinInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
           gstinInput.focus();
         }
+      } else if (formRef.current) {
+        formRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }
   };
@@ -526,6 +564,14 @@ export default function BecomeDealerPage() {
                   title="Fill with Automotive dealer details"
                 >
                   🚗 Automotive
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAutoFill('Groceries')}
+                  className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-lime-50 hover:bg-lime-100 text-lime-800 border border-lime-200 transition-colors cursor-pointer"
+                  title="Fill with Groceries dealer details"
+                >
+                  🧺 Groceries
                 </button>
               </div>
             </div>
@@ -803,56 +849,61 @@ export default function BecomeDealerPage() {
                   )}
                 </div>
 
-                {/* City */}
+                {/* State (First), District (Dependent), Pincode */}
                 <div>
-                  <label htmlFor="city" className="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-1.5">
-                    City / District <span className="text-red-500">*</span>
+                  <label htmlFor="state" className="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-1.5">
+                    State / Union Territory <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    id="city"
-                    name="city"
-                    type="text"
-                    value={formData.city}
+                  <select
+                    id="state"
+                    name="state"
+                    value={formData.state}
                     onChange={handleChange}
-                    placeholder="e.g. Pune"
                     disabled={isSubmitting}
-                    className={`w-full px-3.5 py-2.5 bg-[#F8FAF8] border rounded-[12px] text-xs sm:text-sm font-medium text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:bg-white transition-all ${
-                      errors.city ? 'border-red-400 ring-2 ring-red-100' : 'border-neutral-300 focus:border-[#1B4332]'
+                    className={`w-full px-3.5 py-2.5 bg-[#F8FAF8] border rounded-[12px] text-xs sm:text-sm font-medium text-neutral-900 focus:outline-none focus:bg-white transition-all ${
+                      errors.state ? 'border-red-400 ring-2 ring-red-100' : 'border-neutral-300 focus:border-[#1B4332]'
                     }`}
-                  />
-                  {errors.city && (
+                  >
+                    <option value="">Select State / UT</option>
+                    {INDIAN_STATES.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                  {errors.state && (
                     <p className="mt-1 text-[11.5px] font-semibold text-red-600 flex items-center gap-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{errors.city}</span>
+                      <span>{errors.state}</span>
                     </p>
                   )}
                 </div>
 
-                {/* State & Pincode Grid */}
-                <div className="grid grid-cols-2 gap-3">
+                {/* District & Pincode Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="state" className="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-1.5">
-                      State <span className="text-red-500">*</span>
+                    <label htmlFor="city" className="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-1.5">
+                      District <span className="text-red-500">*</span>
                     </label>
                     <select
-                      id="state"
-                      name="state"
-                      value={formData.state}
+                      id="city"
+                      name="city"
+                      value={formData.city}
                       onChange={handleChange}
-                      disabled={isSubmitting}
-                      className={`w-full px-3 py-2.5 bg-[#F8FAF8] border rounded-[12px] text-xs sm:text-sm font-medium text-neutral-900 focus:outline-none focus:bg-white transition-all ${
-                        errors.state ? 'border-red-400 ring-2 ring-red-100' : 'border-neutral-300 focus:border-[#1B4332]'
+                      disabled={isSubmitting || !formData.state}
+                      className={`w-full px-3 py-2.5 bg-[#F8FAF8] border rounded-[12px] text-xs sm:text-sm font-medium text-neutral-900 focus:outline-none focus:bg-white transition-all disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed ${
+                        errors.city ? 'border-red-400 ring-2 ring-red-100' : 'border-neutral-300 focus:border-[#1B4332]'
                       }`}
                     >
-                      <option value="">Select State</option>
-                      {INDIAN_STATES.map((s) => (
-                        <option key={s} value={s}>{s}</option>
+                      <option value="">
+                        {formData.state ? 'Select District' : 'Select State first'}
+                      </option>
+                      {availableDistricts.map((dist) => (
+                        <option key={dist} value={dist}>{dist}</option>
                       ))}
                     </select>
-                    {errors.state && (
+                    {errors.city && (
                       <p className="mt-1 text-[11px] font-semibold text-red-600 flex items-center gap-1">
                         <AlertCircle className="w-3 h-3 shrink-0" />
-                        <span>{errors.state}</span>
+                        <span>{errors.city}</span>
                       </p>
                     )}
                   </div>
@@ -1132,9 +1183,33 @@ export default function BecomeDealerPage() {
                 />
                 <span className="text-xs text-neutral-600 leading-relaxed">
                   I confirm that all commercial and contact information provided is accurate and hereby agree to GROVE&apos;s{' '}
-                  <span className="text-[#1B4332] font-bold underline">Dealer Code of Conduct</span>,{' '}
-                  <span className="text-[#1B4332] font-bold underline">B2B Terms of Service</span>, and{' '}
-                  <span className="text-[#1B4332] font-bold underline">Privacy Policy</span>.
+                  <Link
+                    to="/dealer-code-of-conduct?from=/become-a-dealer"
+                    state={{ from: '/become-a-dealer' }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-[#1B4332] font-bold underline hover:opacity-80"
+                  >
+                    Dealer Code of Conduct
+                  </Link>
+                  ,{' '}
+                  <Link
+                    to="/b2b-terms-of-service?from=/become-a-dealer"
+                    state={{ from: '/become-a-dealer' }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-[#1B4332] font-bold underline hover:opacity-80"
+                  >
+                    B2B Terms of Service
+                  </Link>
+                  , and{' '}
+                  <Link
+                    to="/privacy-policy?from=/become-a-dealer"
+                    state={{ from: '/become-a-dealer' }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-[#1B4332] font-bold underline hover:opacity-80"
+                  >
+                    Privacy Policy
+                  </Link>
+                  .
                 </span>
               </label>
               {errors.agreedToTerms && (

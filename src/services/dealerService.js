@@ -52,6 +52,7 @@ function normalizeProduct(p, dealerId) {
     image,
     images,
     specs: p.specifications || p.specs || {},
+    returnPolicy: p.returnPolicy || null,
     dealerId: p.dealerCode || (typeof p.dealer === 'string' ? p.dealer : p.dealer?.dealerCode) || dealerId,
     totalSales: Number(p.totalSales || 0),
     rating: Number(p.ratings?.average || p.rating || 4.8),
@@ -106,7 +107,13 @@ function normalizeOrder(o, dealerId) {
       quantity: Number(item.quantity || 1),
       subtotal: Number(item.subtotal || ((item.price || 0) * (item.quantity || 1))),
       image: item.image || item.product?.primaryImage || (Array.isArray(item.product?.images) && item.product.images[0]) || item.product?.image || '/images/card-agri-clean.png',
-      grade: item.grade || 'Commercial Grade'
+      grade: item.grade || 'Commercial Grade',
+      returnPolicy: item.returnPolicy || item.product?.returnPolicy || null,
+      returnStatus: item.returnStatus || 'None',
+      returnRequestedAction: item.returnRequestedAction || '',
+      returnReason: item.returnReason || '',
+      returnComments: item.returnComments || '',
+      returnRequestedAt: item.returnRequestedAt || null
     };
   });
 
@@ -415,7 +422,7 @@ async function doSyncDealerDataFromApi(activeId) {
           fulfillmentSLA: d.storeSettings?.fulfillmentSLA || 99.1,
           avgDispatchHours: d.storeSettings?.avgDispatchHours || 4.2
         };
-        saveDealerStoreSettings(settings, activeId);
+        writeDealerStoreSettingsCache(activeId, settings);
         saveStoredProfile(activeId, {
           id: d.dealerCode || activeId,
           _id: d._id,
@@ -561,7 +568,8 @@ export async function addDealerProduct(newProd, dealerId) {
     specifications: newProd.specs || newProd.specifications || {
       material: newProd.material || 'Heavy Industrial Grade',
       warranty: '2-Year Direct OEM Warranty'
-    }
+    },
+    returnPolicy: newProd.returnPolicy || { returnType: 'RETURN_AND_REFUND', returnWindowDays: 7 }
   };
 
   try {
@@ -602,13 +610,65 @@ export async function updateDealerProduct(id, updatedFields, dealerId) {
     (p) => (String(p.id) === String(id) || String(p._id) === String(id))
   );
 
-  let updatedProduct = null;
   let mongoId = String(id).match(/^[0-9a-fA-F]{24}$/) ? id : null;
+  if (!mongoId && index !== -1 && allProds[index]._id && String(allProds[index]._id).match(/^[0-9a-fA-F]{24}$/)) {
+    mongoId = allProds[index]._id;
+  }
+
+  let updatedProduct = null;
+
+  // Persist to live backend MongoDB first so errors surface cleanly
+  if (mongoId) {
+    const backendPayload = {};
+    if (updatedFields.name !== undefined) backendPayload.name = updatedFields.name;
+    if (updatedFields.sku !== undefined) backendPayload.sku = updatedFields.sku;
+    if (updatedFields.brand !== undefined) backendPayload.brand = updatedFields.brand;
+    if (updatedFields.gstRate !== undefined) backendPayload.gstRate = Number(updatedFields.gstRate);
+    if (updatedFields.price !== undefined) backendPayload.price = Number(updatedFields.price);
+    if (updatedFields.mrp !== undefined) backendPayload.mrp = Number(updatedFields.mrp);
+    if (updatedFields.stock !== undefined) backendPayload.stock = Number(updatedFields.stock);
+    if (updatedFields.threshold !== undefined) backendPayload.threshold = Number(updatedFields.threshold);
+    if (updatedFields.status !== undefined) {
+      backendPayload.status = updatedFields.status.toLowerCase() === 'active' ? 'Active' : 'Draft';
+    }
+    if (updatedFields.description !== undefined) backendPayload.description = updatedFields.description;
+    if (updatedFields.category !== undefined) backendPayload.category = updatedFields.category;
+    if (updatedFields.subcategory !== undefined && String(updatedFields.subcategory).trim().length >= 2) {
+      backendPayload.subcategory = String(updatedFields.subcategory).trim();
+    }
+    if (updatedFields.image !== undefined) backendPayload.image = updatedFields.image;
+    if (updatedFields.images !== undefined) backendPayload.images = updatedFields.images;
+    if (updatedFields.specs !== undefined) backendPayload.specs = updatedFields.specs;
+    if (updatedFields.specifications !== undefined) backendPayload.specifications = updatedFields.specifications;
+    if (updatedFields.highlights !== undefined) backendPayload.highlights = updatedFields.highlights;
+    if (updatedFields.warranty !== undefined) backendPayload.warranty = updatedFields.warranty;
+    if (updatedFields.returnPolicy !== undefined) backendPayload.returnPolicy = updatedFields.returnPolicy;
+
+    const res = await productsApi.update(mongoId, backendPayload);
+    const serverProd = res?.product || res?.data || res;
+    const normalizedServer = serverProd && (serverProd._id || serverProd.id)
+      ? normalizeProduct(serverProd, activeId)
+      : null;
+
+    if (index !== -1) {
+      allProds[index] = normalizedServer || {
+        ...allProds[index],
+        ...updatedFields,
+        dealerId: activeId,
+        updatedAt: new Date().toISOString()
+      };
+      updatedProduct = allProds[index];
+    } else if (normalizedServer) {
+      allProds.unshift(normalizedServer);
+      updatedProduct = normalizedServer;
+    }
+
+    saveAllStoredProducts(allProds);
+    lastDealerSyncTime = 0;
+    return updatedProduct;
+  }
 
   if (index !== -1) {
-    if (allProds[index]._id && String(allProds[index]._id).match(/^[0-9a-fA-F]{24}$/)) {
-      mongoId = allProds[index]._id;
-    }
     allProds[index] = {
       ...allProds[index],
       ...updatedFields,
@@ -617,34 +677,6 @@ export async function updateDealerProduct(id, updatedFields, dealerId) {
     };
     saveAllStoredProducts(allProds);
     updatedProduct = allProds[index];
-  }
-
-  // Sync to live backend MongoDB
-  if (mongoId) {
-    try {
-      const backendPayload = {};
-      if (updatedFields.name !== undefined) backendPayload.name = updatedFields.name;
-      if (updatedFields.price !== undefined) backendPayload.price = Number(updatedFields.price);
-      if (updatedFields.mrp !== undefined) backendPayload.mrp = Number(updatedFields.mrp);
-      if (updatedFields.stock !== undefined) backendPayload.stock = Number(updatedFields.stock);
-      if (updatedFields.threshold !== undefined) backendPayload.threshold = Number(updatedFields.threshold);
-      if (updatedFields.status !== undefined) {
-        backendPayload.status = updatedFields.status.toLowerCase() === 'active' ? 'Active' : 'Draft';
-      }
-      if (updatedFields.description !== undefined) backendPayload.description = updatedFields.description;
-      if (updatedFields.category !== undefined) backendPayload.category = updatedFields.category;
-      if (updatedFields.subcategory !== undefined) backendPayload.subcategory = updatedFields.subcategory;
-      if (updatedFields.image !== undefined) backendPayload.image = updatedFields.image;
-      if (updatedFields.images !== undefined) backendPayload.images = updatedFields.images;
-      if (updatedFields.specs !== undefined) backendPayload.specs = updatedFields.specs;
-      if (updatedFields.specifications !== undefined) backendPayload.specifications = updatedFields.specifications;
-      if (updatedFields.highlights !== undefined) backendPayload.highlights = updatedFields.highlights;
-      if (updatedFields.warranty !== undefined) backendPayload.warranty = updatedFields.warranty;
-
-      await productsApi.update(mongoId, backendPayload);
-    } catch (err) {
-      console.warn('Backend update product sync warning:', err.message);
-    }
   }
 
   return updatedProduct;
@@ -975,40 +1007,121 @@ export function getDealerStoreSettings(dealerId) {
   };
 }
 
+function writeDealerStoreSettingsCache(dealerId, settings) {
+  const activeId = resolveDealerId(dealerId);
+  const storageKey = `${STORAGE_KEYS.SETTINGS_PREFIX}${activeId}`;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(settings));
+  } catch (e) {
+    console.warn(`Error saving settings cache for ${activeId}:`, e);
+  }
+}
+
 /**
  * Saves store settings into dealer localStorage and backend MongoDB
  */
 export async function saveDealerStoreSettings(settings, dealerId) {
   const activeId = resolveDealerId(dealerId);
-  const storageKey = `${STORAGE_KEYS.SETTINGS_PREFIX}${activeId}`;
-
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(settings));
-  } catch (e) {
-    console.warn(`Error saving settings for ${activeId}:`, e);
-  }
+  const trimmedName = (settings.storeName || settings.tradingName || '').trim();
+  const nextOpen = settings.storeOpen !== undefined
+    ? Boolean(settings.storeOpen)
+    : settings.isOpen !== false;
 
   // Persist to live backend MongoDB
-  try {
-    await dealerApi.updateStoreSettings({
-      businessName: settings.storeName || settings.tradingName,
-      tagline: settings.tagline,
-      description: settings.description,
-      operatingHours: settings.operatingHours,
-      isOpen: settings.isOpen !== false && settings.storeOpen !== false,
-      warehouseAddress: settings.warehouseAddress,
-      city: settings.city,
-      state: settings.state,
-      pincode: settings.pincode
-    });
-  } catch (err) {
-    console.warn('Backend store settings sync warning:', err.message);
+  const res = await dealerApi.updateStoreSettings({
+    businessName: trimmedName || undefined,
+    tagline: settings.tagline,
+    description: settings.description,
+    operatingHours: settings.operatingHours,
+    isOpen: nextOpen,
+    warehouseAddress: settings.warehouseAddress,
+    city: settings.city,
+    state: settings.state,
+    pincode: settings.pincode
+  });
+
+  const savedBusinessName = res?.dealer?.businessName || trimmedName;
+  const persistedOpen = res?.dealer?.storeSettings?.isOpen !== undefined
+    ? Boolean(res.dealer.storeSettings.isOpen)
+    : nextOpen;
+  const updatedSettings = {
+    ...settings,
+    ...(savedBusinessName ? { storeName: savedBusinessName, tradingName: savedBusinessName } : {}),
+    isOpen: persistedOpen,
+    storeOpen: persistedOpen
+  };
+
+  writeDealerStoreSettingsCache(activeId, updatedSettings);
+
+  if (savedBusinessName) {
+    const existingProfile = getStoredProfile(activeId);
+    if (existingProfile) {
+      saveStoredProfile(activeId, {
+        ...existingProfile,
+        businessName: savedBusinessName,
+        storeName: savedBusinessName
+      });
+    }
+
+    try {
+      const storedUser = getStoredDealer();
+      if (storedUser && typeof storedUser === 'object') {
+        localStorage.setItem(
+          'grove_dealer_user',
+          JSON.stringify({ ...storedUser, businessName: savedBusinessName })
+        );
+      }
+    } catch {
+      // ignore localStorage write errors
+    }
+
+    const cachedProducts = getAllStoredProducts();
+    if (Array.isArray(cachedProducts) && cachedProducts.length > 0) {
+      const updatedProducts = cachedProducts.map((p) => {
+        const pDealerId = p.dealer?._id || p.dealer?.id || p.dealerId || p.dealer;
+        if (String(pDealerId) === String(activeId)) {
+          return {
+            ...p,
+            dealerName: savedBusinessName,
+            dealer: p.dealer && typeof p.dealer === 'object'
+              ? { ...p.dealer, businessName: savedBusinessName }
+              : p.dealer,
+            seller: p.seller && typeof p.seller === 'object'
+              ? { ...p.seller, name: savedBusinessName }
+              : { name: savedBusinessName }
+          };
+        }
+        return p;
+      });
+      saveAllStoredProducts(updatedProducts);
+    }
   }
+
+  lastDealerSyncTime = 0;
+  return res;
 }
 
 /* ==========================================================================
    PROFILE, NOTIFICATIONS & SUPPORT
    ========================================================================== */
+
+export function isDealerKycVerified(dealerId) {
+  const activeId = resolveDealerId(dealerId);
+  const profile = getStoredProfile(activeId);
+  const storedUser = getStoredDealer();
+
+  let storedSettings = null;
+  try {
+    const raw = localStorage.getItem(`${STORAGE_KEYS.SETTINGS_PREFIX}${activeId}`);
+    if (raw) storedSettings = JSON.parse(raw);
+  } catch {
+    storedSettings = null;
+  }
+
+  const status = profile?.status || storedSettings?.status || storedUser?.status;
+  const bankStatus = profile?.bankVerificationStatus || storedSettings?.bankVerificationStatus || storedUser?.bankVerificationStatus;
+  return status === 'APPROVED' && bankStatus === 'VERIFIED';
+}
 
 /**
  * Returns dealer profile object
@@ -1034,56 +1147,82 @@ export function getDealerById(dealerId) {
 /**
  * Generates dynamic notifications based on real database orders and stock
  */
+export function getDealerReadNotificationIds(dealerId) {
+  const activeId = resolveDealerId(dealerId);
+  try {
+    const raw = localStorage.getItem(`grove_dealer_read_notif_ids_${activeId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function getDealerNotifications(dealerId) {
   const activeId = resolveDealerId(dealerId);
   const orders = getDealerOrders(activeId);
   const products = getDealerProducts(activeId);
+  const readIds = new Set(getDealerReadNotificationIds(activeId));
 
   const notifications = [];
 
-  // 1. Pending orders
-  const pending = orders.filter((o) => o.orderStatus === 'Placed' || o.orderStatus === 'Processing');
-  pending.slice(0, 3).forEach((o) => {
-    notifications.push({
-      id: `notif-ord-${o.id}`,
-      title: `Order Action Required: #${o.id}`,
-      desc: `Order for ₹${(o.subtotal || o.amount || 0).toLocaleString('en-IN')} placed by ${o.customer?.name || 'Customer'}. Ready for dispatch.`,
-      time: o.placedAt || 'Recent',
-      type: 'order'
-    });
-  });
-
-  // 2. Low stock alerts
-  const lowStock = products.filter((p) => p.stock <= (p.threshold || 10));
-  lowStock.slice(0, 2).forEach((p) => {
-    notifications.push({
-      id: `notif-stock-${p.id}`,
-      title: `Low Stock Alert: ${p.sku}`,
-      desc: `${p.name} has only ${p.stock} units remaining in warehouse.`,
-      time: 'Inventory Notice',
-      type: 'warning'
-    });
-  });
-
-  // 3. In-App Backend Notifications (Tickets, Admin Replies, Status changes)
+  // 1. In-App Backend Notifications (Tickets, Admin Replies, Status changes) — both unread & read
   try {
     const rawInApp = localStorage.getItem(`grove_dealer_inapp_notifs_${activeId}`);
     if (rawInApp) {
       const parsedInApp = JSON.parse(rawInApp);
       if (Array.isArray(parsedInApp)) {
-        parsedInApp.filter((n) => !n.isRead).forEach((n) => {
-          notifications.unshift({
-            id: n._id || n.id,
+        parsedInApp.forEach((n) => {
+          const nid = String(n._id || n.id);
+          notifications.push({
+            id: nid,
             title: n.title,
             desc: n.message,
             time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Support Alert',
+            createdAt: n.createdAt || null,
             type: n.type === 'TICKET_INFO_REQUESTED' ? 'warning' : 'support',
+            isRead: Boolean(n.isRead) || readIds.has(nid),
+            actionUrl: n.actionUrl || '/dealer/support',
             isBackendInApp: true
           });
         });
       }
     }
   } catch {}
+
+  // 2. Pending orders
+  const pending = orders.filter((o) => o.orderStatus === 'Placed' || o.orderStatus === 'Processing');
+  pending.slice(0, 5).forEach((o) => {
+    const nid = `notif-ord-${o.id}`;
+    notifications.push({
+      id: nid,
+      title: `Order Action Required: #${o.id}`,
+      desc: `Order for ₹${(o.subtotal || o.amount || 0).toLocaleString('en-IN')} placed by ${o.customer?.name || 'Customer'}. Ready for dispatch.`,
+      time: o.placedAt || 'Recent',
+      createdAt: o.createdAt || null,
+      type: 'order',
+      isRead: readIds.has(nid),
+      actionUrl: '/dealer/orders',
+      isBackendInApp: false
+    });
+  });
+
+  // 3. Low stock alerts
+  const lowStock = products.filter((p) => p.stock <= (p.threshold || 10));
+  lowStock.slice(0, 5).forEach((p) => {
+    const nid = `notif-stock-${p.id}`;
+    notifications.push({
+      id: nid,
+      title: `Low Stock Alert: ${p.sku}`,
+      desc: `${p.name} has only ${p.stock} units remaining in warehouse.`,
+      time: 'Inventory Notice',
+      createdAt: null,
+      type: 'warning',
+      isRead: readIds.has(nid),
+      actionUrl: '/dealer/inventory',
+      isBackendInApp: false
+    });
+  });
 
   return notifications;
 }
@@ -1212,6 +1351,16 @@ export function getDealerDashboardMetrics(dealerId, range = '30D') {
     avgTicketSizeText: `Avg ticket size: ₹${avgTicket.toLocaleString('en-IN')}`,
     activeListingsCount: products.filter((p) => p.status === 'active' || p.status === 'Active').length,
     pendingDispatchCount: pendingCount,
+    returnRequests: allOrders.filter(
+      (o) =>
+        ['Return Requested', 'Return Approved', 'Return Rejected', 'Return Completed', 'Returns'].includes(o.orderStatus) ||
+        (o.items || []).some((i) => i.returnStatus && i.returnStatus !== 'None')
+    ),
+    returnRequestsCount: allOrders.filter(
+      (o) =>
+        ['Return Requested', 'Return Approved', 'Return Rejected', 'Return Completed', 'Returns'].includes(o.orderStatus) ||
+        (o.items || []).some((i) => i.returnStatus && i.returnStatus !== 'None')
+    ).length,
     lowStockItems: lowStockItems.slice(0, 4),
     recentOrders: allOrders.slice(0, 5),
     storeOpen: settings.storeOpen !== false && settings.isOpen !== false,
@@ -1446,14 +1595,37 @@ export function getDealerAnalytics(arg1, arg2) {
     : (categoryBreakdown[0] ? {
         name: categoryBreakdown[0].name,
         share: `${categoryBreakdown[0].share}%`,
-        growth: '+12%'
+        growth: ''
       } : null);
 
-  const cleanCompliance = String(backendAnalytics?.slaHealth?.compliance || settings.fulfillmentSLA || 99.1).replace(/%/g, '').trim();
+  const deliveredCount = rangeOrders.filter((o) => o.orderStatus === 'Delivered').length;
+  const computedFulfillment = rangeOrders.length > 0
+    ? `${((deliveredCount / rangeOrders.length) * 100).toFixed(1)}%`
+    : '0%';
+  const cleanCompliance = String(backendAnalytics?.slaHealth?.compliance || computedFulfillment).replace(/%/g, '').trim();
+
+  const buyerCounts = new Map();
+  rangeOrders.forEach((o) => {
+    const key = o.customer?.id || o.customer?.email || o.customer?.phone || o.customer?.name || '';
+    if (key) buyerCounts.set(key, (buyerCounts.get(key) || 0) + 1);
+  });
+  const uniqueBuyers = buyerCounts.size;
+  const repeatCount = [...buyerCounts.values()].filter((c) => c > 1).length;
+  const computedRepeatBuyers = uniqueBuyers > 0 ? `${Math.round((repeatCount / uniqueBuyers) * 100)}%` : '0%';
+
+  const inStockCount = products.filter((p) => Number(p.stock || 0) > 0).length;
+  const computedInventoryParity = products.length > 0
+    ? `${Math.round((inStockCount / products.length) * 100)}% In Stock`
+    : '0 Products';
+
+  const isVerified = typeof backendAnalytics?.isVerified === 'boolean'
+    ? backendAnalytics.isVerified
+    : isDealerKycVerified(activeId);
 
   return {
     dealerId: activeId,
     range,
+    isVerified,
     kpis: [
       {
         title: 'Gross Revenue',
@@ -1474,14 +1646,14 @@ export function getDealerAnalytics(arg1, arg2) {
         value: `${cleanCompliance}%`,
         change: String(ordersGrowth || '+0%').replace(/%+$/, '%'),
         positive: !String(ordersGrowth || '').startsWith('-'),
-        subtext: `${rangeOrders.filter(o => o.orderStatus === 'Delivered').length} orders successfully delivered`
+        subtext: `${deliveredCount} orders successfully delivered`
       },
       {
         title: 'Catalog Listings',
         value: `${products.length} Products`,
-        change: `${products.filter(p => p.stock > 0).length} in stock`,
+        change: `${inStockCount} in stock`,
         positive: true,
-        subtext: `${products.filter(p => p.stock <= 0).length} out of stock`
+        subtext: `${products.filter((p) => Number(p.stock || 0) <= 0).length} out of stock`
       }
     ],
     monthlyRevenueData,
@@ -1490,9 +1662,9 @@ export function getDealerAnalytics(arg1, arg2) {
     topProducts,
     slaHealth: backendAnalytics?.slaHealth || {
       compliance: `${cleanCompliance}%`,
-      avgDispatchHours: `${settings.avgDispatchHours || 4.2} Hours`,
-      repeatBuyers: `${rangeOrders.length > 0 ? '100%' : '0%'}`,
-      inventoryParity: '100% Sync'
+      avgDispatchHours: '—',
+      repeatBuyers: computedRepeatBuyers,
+      inventoryParity: computedInventoryParity
     }
   };
 }
@@ -1601,12 +1773,60 @@ export async function fetchInAppDealerNotifications(dealerId) {
   return [];
 }
 
-export async function markDealerInAppNotificationAsRead(notifId, dealerId) {
+export async function markDealerInAppNotificationAsRead(notifId, dealerId, isBackendInApp = true) {
   const activeId = resolveDealerId(dealerId);
+  const idStr = String(notifId);
   try {
-    await dealerApi.markDealerNotificationRead(notifId);
-    await fetchInAppDealerNotifications(activeId);
+    const existing = getDealerReadNotificationIds(activeId);
+    if (!existing.includes(idStr)) {
+      localStorage.setItem(`grove_dealer_read_notif_ids_${activeId}`, JSON.stringify([...existing, idStr]));
+    }
+    if (isBackendInApp) {
+      try {
+        const rawInApp = localStorage.getItem(`grove_dealer_inapp_notifs_${activeId}`);
+        if (rawInApp) {
+          const parsed = JSON.parse(rawInApp);
+          if (Array.isArray(parsed)) {
+            localStorage.setItem(
+              `grove_dealer_inapp_notifs_${activeId}`,
+              JSON.stringify(parsed.map((n) => (String(n._id || n.id) === idStr ? { ...n, isRead: true } : n)))
+            );
+          }
+        }
+      } catch {}
+      await dealerApi.markDealerNotificationRead(idStr);
+    }
   } catch (err) {
     console.warn('Backend mark notification read error:', err.message);
+  } finally {
+    window.dispatchEvent(new Event('grove:dealer-notifs-updated'));
+  }
+}
+
+export async function markAllDealerNotificationsAsRead(dealerId) {
+  const activeId = resolveDealerId(dealerId);
+  try {
+    const allNotifs = getDealerNotifications(activeId);
+    const allIds = Array.from(new Set([...getDealerReadNotificationIds(activeId), ...allNotifs.map((n) => String(n.id))]));
+    localStorage.setItem(`grove_dealer_read_notif_ids_${activeId}`, JSON.stringify(allIds));
+
+    try {
+      const rawInApp = localStorage.getItem(`grove_dealer_inapp_notifs_${activeId}`);
+      if (rawInApp) {
+        const parsed = JSON.parse(rawInApp);
+        if (Array.isArray(parsed)) {
+          localStorage.setItem(
+            `grove_dealer_inapp_notifs_${activeId}`,
+            JSON.stringify(parsed.map((n) => ({ ...n, isRead: true })))
+          );
+        }
+      }
+    } catch {}
+
+    await dealerApi.markAllDealerNotificationsRead();
+  } catch (err) {
+    console.warn('Backend mark all notifications read error:', err.message);
+  } finally {
+    window.dispatchEvent(new Event('grove:dealer-notifs-updated'));
   }
 }

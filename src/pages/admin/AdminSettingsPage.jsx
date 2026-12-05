@@ -82,23 +82,6 @@ export default function AdminSettingsPage() {
       <AdminPageHeader
         title="Platform & Governance Settings"
         subtitle="Manage global marketplace parameters, commission take-rates, escrow holding days, admin roles, and alert webhooks."
-        badge={`Version ${systemVersion}`}
-        breadcrumbs={[{ label: 'Settings' }]}
-        actions={
-          <button
-            type="button"
-            onClick={handleSaveAll}
-            disabled={isSaving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
-          >
-            {isSaving ? (
-              <Loader2 className="w-3.5 h-3.5 text-[#AEEECB] animate-spin" />
-            ) : (
-              <Save className="w-3.5 h-3.5 text-[#AEEECB]" />
-            )}
-            <span>{isSaving ? 'Saving Changes...' : 'Save All Changes'}</span>
-          </button>
-        }
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

@@ -20,6 +20,7 @@ import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import AddressModal from '../../components/customer/AddressModal';
 import { getStoredCustomer } from '../../utils/auth';
+import { goBackOrFallback } from '../../utils/navigation';
 import { useCart } from '../../hooks/useCart';
 import { 
   getCustomerAddresses, 
@@ -277,13 +278,24 @@ export default function CheckoutPage() {
         {/* Checkout Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-6 border-b border-gray-200 gap-4 mb-6">
           <div className="flex items-center gap-3">
-            <Link
-              to={mode === 'buynow' ? '/' : '/cart'}
-              className="text-gray-500 hover:text-gray-900 p-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 transition-colors"
-              title="Return to shopping"
+            <button
+              type="button"
+              onClick={() => {
+                let fallback = mode === 'buynow' ? '/' : '/cart';
+                if (mode === 'buynow') {
+                  try {
+                    const stored = JSON.parse(sessionStorage.getItem('grove_buynow_item') || 'null');
+                    if (stored?.productUrl) fallback = stored.productUrl;
+                  } catch {}
+                }
+                goBackOrFallback(navigate, fallback);
+              }}
+              className="text-gray-500 hover:text-gray-900 p-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 transition-colors cursor-pointer"
+              title="Go Back"
+              aria-label="Go Back"
             >
               <ArrowLeft className="w-5 h-5" />
-            </Link>
+            </button>
             <div>
               <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-tight">
                 Secure Checkout
@@ -918,7 +930,14 @@ export default function CheckoutPage() {
                   Safe & Encrypted 256-Bit Payment Gateway
                 </p>
                 <p className="text-[10px] text-gray-400">
-                  By placing an order, you agree to GROVE's Terms of Service and Privacy Policy.
+                  By placing an order, you agree to GROVE&apos;s{' '}
+                  <Link to="/terms-and-conditions" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-600">
+                    Terms &amp; Conditions
+                  </Link>{' '}
+                  and{' '}
+                  <Link to="/privacy-policy" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-600">
+                    Privacy Policy
+                  </Link>.
                 </p>
               </div>
             </div>

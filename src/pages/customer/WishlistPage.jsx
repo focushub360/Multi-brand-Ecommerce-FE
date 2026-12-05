@@ -97,7 +97,7 @@ export default function WishlistPage() {
             <button
               type="button"
               onClick={() => {
-                if (window.history.length > 1) navigate(-1);
+                if (window.history.state?.idx > 0) navigate(-1);
                 else navigate('/');
               }}
               className="p-2 sm:p-2.5 rounded-xl bg-white border border-gray-200 text-gray-700 hover:text-gray-950 hover:bg-gray-50 active:scale-95 shadow-2xs transition-all cursor-pointer flex items-center justify-center shrink-0"
@@ -163,11 +163,17 @@ export default function WishlistPage() {
               >
                 Spare Parts Catalog
               </Link>
+              <Link
+                to="/groceries"
+                className="px-5 py-2.5 rounded-xl bg-white border border-gray-300 text-gray-700 font-medium text-sm hover:bg-gray-50 transition-colors"
+              >
+                Shop Groceries
+              </Link>
             </div>
           </div>
         ) : (
           /* Products Grid */
-          <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
             {resolvedProducts.map((product) => {
               const numericPrice = typeof product.price === 'number' 
                 ? product.price 
@@ -186,6 +192,8 @@ export default function WishlistPage() {
                 ? `/electronics/product/${product.id}`
                 : cat.includes('auto') || idStr.startsWith('au-')
                 ? `/automotive/product/${product.id}`
+                : cat.includes('grocer') || idStr.startsWith('gr-')
+                ? `/groceries/product/${product.id}`
                 : `/agriculture/product/${product.id}`;
 
               return (
@@ -240,7 +248,7 @@ export default function WishlistPage() {
                       </Link>
 
                       {/* Pricing */}
-                      <div className="flex items-baseline gap-2 mb-3">
+                      <div className="flex items-baseline gap-2 mb-3 tabular-nums">
                         <span className="text-lg font-bold text-gray-900">
                           {formatCurrency(numericPrice)}
                         </span>

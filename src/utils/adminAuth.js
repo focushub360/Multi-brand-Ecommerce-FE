@@ -53,6 +53,7 @@ export function clearStoredAdmin() {
   try {
     localStorage.removeItem(ADMIN_AUTH_STORAGE_KEY);
     localStorage.removeItem('grove_admin_token');
+    localStorage.removeItem('grove_admin_refresh_token');
     window.dispatchEvent(new Event('grove_admin_auth_changed'));
   } catch (e) {
     console.error('Error clearing admin session:', e);

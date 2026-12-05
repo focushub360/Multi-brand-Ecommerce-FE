@@ -1,12 +1,18 @@
 import React from 'react';
 import { Layers } from 'lucide-react';
 import { AUTOMOTIVE_CATEGORY_ITEMS } from '../../constants/automotiveConstants';
+import { mergeSubcategoryCards } from '../../utils/categoryRouting';
 
 export default function AutomotiveCategoryFilters({
   selectedCategory,
   onSelectCategory,
   categoryCounts = {},
+  subcategories = [],
+  subcategoryItems = [],
+  categoryImage = '/images/card-auto.png'
 }) {
+  const sourceSubs = subcategoryItems.length > 0 ? subcategoryItems : subcategories;
+  const displayItems = mergeSubcategoryCards(AUTOMOTIVE_CATEGORY_ITEMS, sourceSubs, categoryImage);
   return (
     <section aria-label="Automotive Categories" className="w-full bg-[#F8FAF8] pt-6 sm:pt-8 pb-3 sm:pb-4">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16">
@@ -43,7 +49,7 @@ export default function AutomotiveCategoryFilters({
 
         {/* 6 Category Image Cards */}
         <div className="flex sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5 lg:gap-4 overflow-x-auto sm:overflow-visible no-scrollbar snap-x pb-2 select-none -mx-4 px-4 sm:mx-0 sm:px-0">
-          {AUTOMOTIVE_CATEGORY_ITEMS.map((cat) => {
+          {displayItems.map((cat) => {
             const isSelected = selectedCategory === cat.id;
             const count = categoryCounts[cat.id] || 0;
 

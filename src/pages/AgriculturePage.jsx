@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { productsApi } from '../services/apiClient.js';
+import { fetchLiveSubcategoriesForKey } from '../utils/categoryRouting';
 import AgricultureHero from '../components/agriculture/AgricultureHero';
 import AgricultureCategoryFilters from '../components/agriculture/AgricultureCategoryFilters';
 import AgricultureFilterSidebar from '../components/agriculture/AgricultureFilterSidebar';
@@ -26,6 +27,9 @@ export default function AgriculturePage() {
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [productsList, setProductsList] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [liveSubcategories, setLiveSubcategories] = useState([]);
+  const [liveSubcategoryItems, setLiveSubcategoryItems] = useState([]);
+  const [liveCategoryImage, setLiveCategoryImage] = useState('/images/card-agri.png');
   const navigate = useNavigate();
 
   const { wishlist, toggleWishlist } = useWishlist();
@@ -37,10 +41,21 @@ export default function AgriculturePage() {
     document.title = 'Agriculture & Farming Marketplace | GROVE AgriHarvest';
     window.scrollTo(0, 0);
 
-    // Fetch live products from backend MongoDB
+    let mounted = true;
     setIsLoading(true);
-    productsApi.getAll({ category: 'Agriculture & Farming', limit: 100 })
+
+    fetchLiveSubcategoriesForKey('agriculture')
+      .then(({ category, subcategories, subcategoryItems }) => {
+        if (!mounted) return 'Agriculture & Farming';
+        if (subcategories.length > 0) setLiveSubcategories(subcategories);
+        if (subcategoryItems?.length > 0) setLiveSubcategoryItems(subcategoryItems);
+        if (category?.image) setLiveCategoryImage(category.image);
+        return category?.name || 'Agriculture & Farming';
+      })
+      .catch(() => 'Agriculture & Farming')
+      .then((catName) => productsApi.getAll({ category: catName, limit: 100 }))
       .then((res) => {
+        if (!mounted) return;
         const serverProds = Array.isArray(res) ? res : (res?.products || res?.data || []);
         if (serverProds.length > 0) {
           const normalized = serverProds.map((p) => ({
@@ -49,7 +64,7 @@ export default function AgriculturePage() {
             originalPrice: p.originalPrice || p.mrp || p.price,
             category: p.subcategory || p.categoryName || 'Agriculture',
             inStock: (p.stock !== undefined ? p.stock > 0 : true) && p.inStock !== false,
-            seller: p.seller || { name: p.dealerName || 'GROVE Authorized Dealer' },
+            seller: p.seller || { name: p.dealer?.businessName || p.dealerName || 'GROVE Authorized Dealer' },
             stockStatus: p.stockStatus || (p.stock > 10 ? 'In Stock' : p.stock > 0 ? 'Limited Stock' : 'Out of Stock'),
             images: p.images?.length > 0 ? p.images : [p.image]
           }));
@@ -60,8 +75,12 @@ export default function AgriculturePage() {
         console.warn('Failed to load agriculture products from backend API, using local seed:', err.message);
       })
       .finally(() => {
-        setIsLoading(false);
+        if (mounted) setIsLoading(false);
       });
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   // Compute category counts for filter badges
@@ -224,6 +243,9 @@ export default function AgriculturePage() {
           selectedCategory={selectedCategory}
           onSelectCategory={handleCategorySelect}
           categoryCounts={categoryCounts}
+          subcategories={liveSubcategories}
+          subcategoryItems={liveSubcategoryItems}
+          categoryImage={liveCategoryImage}
         />
 
         {/* 3. Product Catalog with Filter Sidebar + Responsive 3-Column Grid */}
@@ -248,6 +270,7 @@ export default function AgriculturePage() {
               onSearchChange={handleSearchChange}
               onResetFilters={handleResetFilters}
               categoryCounts={categoryCounts}
+              subcategories={liveSubcategories}
               isMobileOpen={isMobileFiltersOpen}
               onCloseMobile={() => setIsMobileFiltersOpen(false)}
             />

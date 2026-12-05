@@ -18,7 +18,8 @@ import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
 import { getStoredCustomer } from '../../utils/auth';
 import { useCart } from '../../hooks/useCart';
-import { getCustomerOrders, syncCustomerOrders, cancelOrder, formatCurrency, formatOrderDate } from '../../services/orderService';
+import { getCustomerOrders, syncCustomerOrders, cancelOrder, requestOrderItemReturn, formatCurrency, formatOrderDate } from '../../services/orderService';
+import OrderReturnModal, { DeliveredItemReturnAction } from '../../components/customer/OrderReturnModal';
 
 export default function OrdersPage() {
   const navigate = useNavigate();
@@ -30,7 +31,11 @@ export default function OrdersPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [cancellingId, setCancellingId] = useState(null);
   const [cancelModalOrder, setCancelModalOrder] = useState(null);
-  const [cancelReason, setCancelReason] = useState('Found a better price elsewhere');
+  const [cancelReason, setCancelReason] = useState('Ordered by mistake / duplicate order');
+  const [customCancelReason, setCustomCancelReason] = useState('');
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [isReturning, setIsReturning] = useState(false);
+  const [returnError, setReturnError] = useState('');
 
   const loadOrders = () => {
     if (!customer?.id) return;
@@ -85,13 +90,24 @@ export default function OrdersPage() {
     };
   }, [customer?.id]);
 
-  const tabs = ['All', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
+  const tabs = ['All', 'Processing', 'Shipped', 'Delivered', 'Returns', 'Cancelled'];
+  const returnLifecycleStatuses = ['return requested', 'return approved', 'return rejected', 'return completed'];
+  const isItemReturnActive = (item) =>
+    Boolean(item?.returnRequested) ||
+    (Boolean(item?.returnStatus) && String(item.returnStatus).toLowerCase() !== 'none');
 
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
       // Tab filter
       if (activeTab !== 'All') {
-        if (order.status.toLowerCase() !== activeTab.toLowerCase()) {
+        const orderStatusLower = String(order.status || '').toLowerCase();
+        if (activeTab === 'Returns') {
+          const hasReturnStatus = returnLifecycleStatuses.includes(orderStatusLower);
+          const hasItemReturn = (order.items || []).some(isItemReturnActive);
+          if (!hasReturnStatus && !hasItemReturn) {
+            return false;
+          }
+        } else if (orderStatusLower !== activeTab.toLowerCase()) {
           return false;
         }
       }
@@ -120,9 +136,15 @@ export default function OrdersPage() {
 
   const handleConfirmCancel = () => {
     if (!cancelModalOrder || !customer?.id) return;
+    const finalReason = cancelReason === 'Other' ? customCancelReason.trim() : cancelReason;
+    if (!finalReason) {
+      alert('Please enter a reason for cancellation.');
+      return;
+    }
     try {
-      cancelOrder(customer.id, cancelModalOrder.orderId, cancelReason);
+      cancelOrder(customer.id, cancelModalOrder.orderId, finalReason);
       setCancelModalOrder(null);
+      setCustomCancelReason('');
       loadOrders();
     } catch (err) {
       alert(err.message || 'Failed to cancel order.');
@@ -150,6 +172,30 @@ export default function OrdersPage() {
             <Clock className="w-3.5 h-3.5" /> Order Processing
           </span>
         );
+      case 'Return Requested':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+            <RotateCcw className="w-3.5 h-3.5" /> Return Requested
+          </span>
+        );
+      case 'Return Approved':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+            <CheckCircle2 className="w-3.5 h-3.5" /> Return Accepted
+          </span>
+        );
+      case 'Return Rejected':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
+            <XCircle className="w-3.5 h-3.5" /> Return Rejected
+          </span>
+        );
+      case 'Return Completed':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+            <CheckCircle2 className="w-3.5 h-3.5" /> Return Completed
+          </span>
+        );
       case 'Cancelled':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
@@ -162,6 +208,24 @@ export default function OrdersPage() {
             {status}
           </span>
         );
+    }
+  };
+
+  const handleConfirmReturn = async ({ orderId, productId, requestedAction, reason, comments }) => {
+    if (!customer?.id) return;
+    setIsReturning(true);
+    setReturnError('');
+    try {
+      await requestOrderItemReturn(customer.id, orderId, { productId, requestedAction, reason, comments });
+      setReturnTarget(null);
+      loadOrders();
+      syncCustomerOrders(customer.id).then((synced) => {
+        if (synced && synced.length > 0) setOrders(synced);
+      }).catch(() => {});
+    } catch (err) {
+      setReturnError(err.message || 'Unable to submit return request.');
+    } finally {
+      setIsReturning(false);
     }
   };
 
@@ -179,7 +243,7 @@ export default function OrdersPage() {
             <button
               type="button"
               onClick={() => {
-                if (window.history.length > 1) navigate(-1);
+                if (window.history.state?.idx > 0) navigate(-1);
                 else navigate('/');
               }}
               className="p-2 sm:p-2.5 rounded-xl bg-white border border-gray-200 text-gray-700 hover:text-gray-950 hover:bg-gray-50 active:scale-95 shadow-2xs transition-all cursor-pointer flex items-center justify-center shrink-0"
@@ -251,6 +315,7 @@ export default function OrdersPage() {
         ) : (
           <div className="space-y-6">
             {filteredOrders.map((order) => {
+              const isDelivered = String(order.status || '').toLowerCase() === 'delivered';
               const canCancel = order.status === 'Processing' || order.status === 'Confirmed';
 
               return (
@@ -321,7 +386,15 @@ export default function OrdersPage() {
 
                     {/* Items List */}
                     <div className="py-4 space-y-4">
-                      {order.items?.map((item) => {
+                      {(() => {
+                        const orderItems = order.items || [];
+                        const activeReturnItems = orderItems.filter(isItemReturnActive);
+                        const displayItems =
+                          activeTab === 'Returns' && activeReturnItems.length > 0
+                            ? activeReturnItems
+                            : orderItems;
+                        return displayItems;
+                      })().map((item) => {
                         const cat = (item.category || '').toLowerCase();
                         const idStr = String(item.id || '').toLowerCase();
                         const detailPath = cat.includes('elect') || idStr.startsWith('el-')
@@ -356,10 +429,20 @@ export default function OrdersPage() {
                               </p>
                             </div>
 
-                            <div className="text-right flex-shrink-0">
+                            <div className="text-right flex-shrink-0 flex flex-col items-end gap-1.5">
                               <span className="font-bold text-sm text-gray-900">
                                 {formatCurrency(item.subtotal || item.price * item.quantity)}
                               </span>
+                              {isDelivered && (
+                                <DeliveredItemReturnAction
+                                  item={item}
+                                  deliveredAt={order.deliveredAt}
+                                  onOpenReturn={(selectedItem) => {
+                                    setReturnError('');
+                                    setReturnTarget({ orderId: order.orderId, item: selectedItem });
+                                  }}
+                                />
+                              )}
                             </div>
                           </div>
                         );
@@ -369,14 +452,16 @@ export default function OrdersPage() {
                     {/* Actions Strip */}
                     <div className="pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => handleBuyAgain(order)}
-                          className="px-4 py-2 rounded-xl bg-[#E9F3ED] hover:bg-[#d8ecdf] text-[#012D1D] text-xs font-bold transition-colors flex items-center gap-1.5 border border-[#c4e3cf]"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Buy Again</span>
-                        </button>
+                        {isDelivered && (
+                          <button
+                            type="button"
+                            onClick={() => handleBuyAgain(order)}
+                            className="px-4 py-2 rounded-xl bg-[#E9F3ED] hover:bg-[#d8ecdf] text-[#012D1D] text-xs font-bold transition-colors flex items-center gap-1.5 border border-[#c4e3cf]"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Buy Again</span>
+                          </button>
+                        )}
 
                         {canCancel && (
                           <button
@@ -432,12 +517,21 @@ export default function OrdersPage() {
                 onChange={(e) => setCancelReason(e.target.value)}
                 className="w-full p-2.5 text-xs rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#1B4332]"
               >
-                <option value="Found a better price elsewhere">Found a better price elsewhere</option>
                 <option value="Ordered by mistake / duplicate order">Ordered by mistake / duplicate order</option>
+                <option value="Found a better price elsewhere">Found a better price elsewhere</option>
                 <option value="Need to change delivery address or phone">Need to change delivery address or phone</option>
                 <option value="Delivery time is too long">Delivery time is too long</option>
-                <option value="Other / Changed my mind">Other / Changed my mind</option>
+                <option value="Other">Other</option>
               </select>
+              {cancelReason === 'Other' && (
+                <textarea
+                  rows={2}
+                  value={customCancelReason}
+                  onChange={(e) => setCustomCancelReason(e.target.value)}
+                  placeholder="Please specify your reason for cancelling..."
+                  className="mt-2.5 w-full p-2.5 text-xs rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#1B4332]"
+                />
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">

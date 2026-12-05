@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Boxes, 
   AlertTriangle, 
@@ -8,14 +8,12 @@ import {
   Plus, 
   Minus, 
   Check, 
-  X, 
   RotateCcw, 
-  SlidersHorizontal,
-  ChevronLeft,
-  ChevronRight,
   CheckCircle2
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
+import DealerPageHeader from '../../components/dealer/DealerPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import { getDealerInventory, updateStockBySku, syncDealerDataFromApi } from '../../services/dealerService';
 import { getActiveDealerId } from '../../utils/auth';
 
@@ -23,18 +21,13 @@ export default function DealerInventory() {
   const [products, setProducts] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Inline stock edits tracking
   const [editingStock, setEditingStock] = useState({});
+  const [savingSku, setSavingSku] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
-
-  // Drawer state
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerItem, setDrawerItem] = useState(null);
-  const [adjType, setAdjType] = useState('add'); // 'add' | 'sub' | 'set'
-  const [adjAmount, setAdjAmount] = useState(10);
-  const [adjReason, setAdjReason] = useState('Direct Wholesale Inbound');
-  const [adjNotes, setAdjNotes] = useState('');
 
   useEffect(() => {
     document.title = 'Warehouse Inventory & Logistics | GROVE Dealer Portal';
@@ -70,38 +63,17 @@ export default function DealerInventory() {
     });
   };
 
-  const handleSaveStock = (sku) => {
+  const handleSaveStock = async (sku) => {
     const activeId = getActiveDealerId();
     const val = editingStock[sku];
-    updateStockBySku(sku, val, activeId);
-    loadProducts();
-    showToast(`Stock updated to ${val} units`);
-  };
-
-  // Open Drawer
-  const openAdjustDrawer = (prod) => {
-    setDrawerItem(prod);
-    setAdjType('add');
-    setAdjAmount(10);
-    setAdjReason('Direct Wholesale Inbound');
-    setAdjNotes('');
-    setDrawerOpen(true);
-  };
-
-  const handleConfirmAdjustment = () => {
-    if (!drawerItem) return;
-    const activeId = getActiveDealerId();
-    let newStock = drawerItem.stock;
-    const qty = parseInt(adjAmount, 10) || 0;
-
-    if (adjType === 'add') newStock += qty;
-    if (adjType === 'sub') newStock = Math.max(0, newStock - qty);
-    if (adjType === 'set') newStock = qty;
-
-    updateStockBySku(drawerItem.sku, newStock, activeId);
-    loadProducts();
-    setDrawerOpen(false);
-    showToast(`Stock batch adjustment applied: ${newStock} units`);
+    setSavingSku(sku);
+    try {
+      await updateStockBySku(sku, val, activeId);
+      loadProducts();
+      showToast(`Stock updated to ${val} units`);
+    } finally {
+      setSavingSku(null);
+    }
   };
 
   // Export CSV
@@ -126,8 +98,8 @@ export default function DealerInventory() {
     showToast('Inventory ledger CSV exported.');
   };
 
-  // Filtered
-  const filtered = products.filter((p) => {
+  // Filtered & paginated
+  const filtered = useMemo(() => products.filter((p) => {
     const matchSearch = 
       p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
       p.sku.toLowerCase().includes(searchTerm.toLowerCase());
@@ -142,7 +114,16 @@ export default function DealerInventory() {
     if (selectedStatus === 'Out of Stock') matchStatus = isOutOfStock;
 
     return matchSearch && matchStatus;
-  });
+  }), [products, searchTerm, selectedStatus]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedStatus, pageSize]);
+
+  const paginatedItems = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, currentPage, pageSize]);
 
   const totalStockCount = products.reduce((acc, p) => acc + (p.stock || 0), 0);
   const lowStockCount = products.filter((p) => p.stock > 0 && p.stock <= (p.threshold || 10)).length;
@@ -150,34 +131,21 @@ export default function DealerInventory() {
 
   return (
     <DealerLayout>
-      <div className="flex flex-col w-full gap-6">
-        {/* Top Header & Actions */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold text-[#151D18] tracking-tight">
-                Inventory
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-neutral-200 text-[#151D18] font-mono text-xs font-bold">
-                {products.length} SKUs
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-[#717973]">
-              Centralized warehouse logistics &amp; stock parity control.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 self-start md:self-auto">
+      <div className="flex flex-col w-full gap-6 max-w-7xl">
+        <DealerPageHeader
+          title="Inventory"
+          subtitle="Centralized warehouse logistics & stock parity control."
+          actions={
             <button
               type="button"
               onClick={handleExportCSV}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#151D18] text-xs font-semibold hover:bg-[#EDF6ED] transition-colors border border-[#C1C8C2]/50 shadow-2xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#0F1F18] text-xs font-semibold hover:bg-[#F6F8F6] transition-colors border border-[#DDE3DE] cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-[#717973]" />
+              <Download className="w-3.5 h-3.5 text-[#5A655E]" />
               <span>Export CSV</span>
             </button>
-          </div>
-        </div>
+          }
+        />
 
         {/* 3 KPI Summary Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -295,7 +263,7 @@ export default function DealerInventory() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
-                {filtered.map((prod) => {
+                {paginatedItems.map((prod) => {
                   const isOut = prod.stock === 0;
                   const isLow = prod.stock > 0 && prod.stock <= (prod.threshold || 10);
                   const currentEditVal = editingStock[prod.sku] ?? prod.stock;
@@ -395,21 +363,15 @@ export default function DealerInventory() {
                             </button>
                             <button
                               type="button"
+                              disabled={savingSku === prod.sku}
                               onClick={() => handleSaveStock(prod.sku)}
                               title="Save Stock Count"
-                              className="w-7 h-7 flex items-center justify-center text-[#2C694E] hover:bg-[#AEEECB]/70 rounded-lg transition-colors cursor-pointer"
+                              className="px-2.5 h-7 flex items-center justify-center gap-1 bg-[#0F291E] text-white hover:bg-[#1B4332] rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
                             >
-                              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                              <Check className="w-3 h-3 stroke-[2.5]" />
+                              <span>{savingSku === prod.sku ? '...' : 'Save'}</span>
                             </button>
                           </div>
-
-                          <button
-                            type="button"
-                            onClick={() => openAdjustDrawer(prod)}
-                            className="px-3 py-1.5 rounded-xl bg-white border border-[#C1C8C2]/60 text-[#151D18] hover:bg-[#EDF6ED] font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
-                          >
-                            Adjust
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -419,195 +381,14 @@ export default function DealerInventory() {
             </table>
           </div>
 
-          {/* Footer Pagination */}
-          <div className="p-4 bg-[#EDF6ED]/40 border-t border-[#C1C8C2]/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#717973]">
-            <span>
-              Showing <strong className="text-[#151D18]">{filtered.length}</strong> of{' '}
-              <strong className="text-[#151D18]">{products.length}</strong> items
-            </span>
-
-            <div className="flex items-center gap-1 font-mono text-xs">
-              <button disabled className="w-7 h-7 rounded-lg bg-white border border-[#C1C8C2]/40 text-neutral-400 flex items-center justify-center disabled:opacity-40">
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button className="w-7 h-7 rounded-lg bg-[#012D1D] text-white font-bold flex items-center justify-center">
-                1
-              </button>
-              <button disabled className="w-7 h-7 rounded-lg bg-white border border-[#C1C8C2]/40 text-neutral-400 flex items-center justify-center disabled:opacity-40">
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Slide-out Stock Adjustment Drawer */}
-        {drawerOpen && (
-          <div 
-            className="fixed inset-0 bg-[#012D1D]/40 backdrop-blur-xs z-50 transition-opacity"
-            onClick={() => setDrawerOpen(false)}
-            aria-hidden="true"
+          <AdminPagination
+            currentPage={currentPage}
+            totalItems={filtered.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
           />
-        )}
-
-        <aside 
-          className={`fixed top-0 right-0 h-full w-full max-w-md bg-white z-50 shadow-2xl flex flex-col justify-between transform transition-transform duration-300 ease-out ${
-            drawerOpen ? 'translate-x-0' : 'translate-x-full'
-          }`}
-        >
-          {drawerItem && (
-            <>
-              <div>
-                {/* Drawer Header */}
-                <div className="h-16 px-6 border-b border-neutral-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <SlidersHorizontal className="w-4 h-4 text-[#012D1D]" />
-                    <span className="text-sm font-bold text-[#151D18]">Adjust Stock Level</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDrawerOpen(false)}
-                    className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 transition-colors cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Drawer Body */}
-                <div className="p-6 flex flex-col gap-4 overflow-y-auto max-h-[calc(100vh-140px)]">
-                  {/* Product Highlight Box */}
-                  <div className="p-3.5 rounded-xl bg-[#EDF6ED] flex flex-col gap-1 border border-[#C1C8C2]/40">
-                    <span className="font-mono text-[11px] text-[#2C694E] font-bold">{drawerItem.sku}</span>
-                    <h3 className="text-xs font-bold text-[#151D18]">{drawerItem.name}</h3>
-                    <span className="text-[11px] text-[#717973]">{drawerItem.location || 'Depot A • Bay 14'}</span>
-                  </div>
-
-                  {/* Current Available vs Reorder Min */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="p-3 rounded-xl bg-[#EDF6ED]/50 border border-[#C1C8C2]/40 flex flex-col">
-                      <span className="text-[11px] text-[#717973] font-medium">Current Available</span>
-                      <span className="font-mono text-xl text-[#151D18] font-bold mt-1">{drawerItem.stock}</span>
-                    </div>
-                    <div className="p-3 rounded-xl bg-[#EDF6ED]/50 border border-[#C1C8C2]/40 flex flex-col">
-                      <span className="text-[11px] text-[#717973] font-medium">Reorder Min</span>
-                      <span className="font-mono text-xl text-[#717973] font-bold mt-1">{drawerItem.threshold || 10} units</span>
-                    </div>
-                  </div>
-
-                  {/* Adjustment Type Tabs */}
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-bold text-[#151D18]">Adjustment Type</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAdjType('add')}
-                        className={`py-2 rounded-xl text-xs font-bold text-center transition-all cursor-pointer ${
-                          adjType === 'add'
-                            ? 'bg-[#012D1D] text-white shadow-2xs'
-                            : 'bg-[#EDF6ED] text-[#151D18] hover:bg-neutral-200'
-                        }`}
-                      >
-                        + Received
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAdjType('sub')}
-                        className={`py-2 rounded-xl text-xs font-bold text-center transition-all cursor-pointer ${
-                          adjType === 'sub'
-                            ? 'bg-[#012D1D] text-white shadow-2xs'
-                            : 'bg-[#EDF6ED] text-[#151D18] hover:bg-neutral-200'
-                        }`}
-                      >
-                        - Damaged
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAdjType('set')}
-                        className={`py-2 rounded-xl text-xs font-bold text-center transition-all cursor-pointer ${
-                          adjType === 'set'
-                            ? 'bg-[#012D1D] text-white shadow-2xs'
-                            : 'bg-[#EDF6ED] text-[#151D18] hover:bg-neutral-200'
-                        }`}
-                      >
-                        = Override
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Adjustment Quantity */}
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="adjAmount" className="text-xs font-bold text-[#151D18]">
-                      Adjustment Quantity
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="adjAmount"
-                        type="number"
-                        min="1"
-                        value={adjAmount}
-                        onChange={(e) => setAdjAmount(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                        className="w-full h-11 px-3.5 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-sm font-mono font-bold text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E]"
-                      />
-                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-[#717973] font-mono">
-                        units
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Audit Reason */}
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="adjReason" className="text-xs font-bold text-[#151D18]">
-                      Audit Reason / Order Ref
-                    </label>
-                    <select
-                      id="adjReason"
-                      value={adjReason}
-                      onChange={(e) => setAdjReason(e.target.value)}
-                      className="h-11 px-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-xs font-semibold text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E]"
-                    >
-                      <option>Direct Wholesale Inbound</option>
-                      <option>Cycle Count Discrepancy</option>
-                      <option>Damaged in Staging</option>
-                      <option>Returned Customer Stock</option>
-                    </select>
-                  </div>
-
-                  {/* Internal Notes */}
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="adjNotes" className="text-xs font-medium text-[#717973]">
-                      Internal Notes (Optional)
-                    </label>
-                    <textarea
-                      id="adjNotes"
-                      rows={2}
-                      value={adjNotes}
-                      onChange={(e) => setAdjNotes(e.target.value)}
-                      placeholder="e.g. Inbound PO #7890 arrived with verified pallet seal"
-                      className="p-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-xs text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E] resize-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Drawer Footer */}
-              <div className="p-6 border-t border-neutral-100 bg-[#EDF6ED]/40 flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(false)}
-                  className="px-4 py-2.5 rounded-xl text-neutral-600 hover:bg-neutral-200 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmAdjustment}
-                  className="px-5 py-2.5 rounded-xl bg-[#012D1D] text-white text-xs font-bold shadow-sm hover:bg-[#1B4332] active:scale-95 transition-all cursor-pointer"
-                >
-                  Apply Changes
-                </button>
-              </div>
-            </>
-          )}
-        </aside>
+        </div>
 
         {/* Toast */}
         {toastMessage && (

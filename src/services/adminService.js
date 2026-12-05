@@ -161,8 +161,8 @@ async function doSyncAdminDataFromApi() {
   try {
     const [dealersRes, prodsRes, ordersRes, catsRes, locsRes, setsRes, complsRes, logsRes, settingsRes, usersRes, paymentsRes, inventoryRes, overviewRes] =
       await Promise.allSettled([
-        adminApi.getDealers(),
-        adminApi.getProducts({ limit: 100 }),
+        adminApi.getDealers({ limit: 500 }),
+        adminApi.getProducts({ limit: 500 }),
         ordersApi.getAdminOrders(),
         categoriesApi.getAllAdmin ? categoriesApi.getAllAdmin().catch(() => categoriesApi.getAll()) : categoriesApi.getAll(),
         adminApi.getLocations(),
@@ -1051,11 +1051,13 @@ export function normalizeCategory(category) {
     icon: category.icon || 'Layers',
     commissionRate: Number(category.commissionRate ?? 5),
     status: category.status || 'Active',
+    productCount: Number(category.productCount || 0),
     subcategories: (category.subcategories || []).map((sub) => ({
       ...sub,
       id: String(sub._id || sub.id || sub.slug || Math.random()),
       name: typeof sub === 'string' ? sub : (sub.name || ''),
-      slug: typeof sub === 'string' ? sub.toLowerCase().replace(/[^a-z0-9]+/g, '-') : (sub.slug || '')
+      slug: typeof sub === 'string' ? sub.toLowerCase().replace(/[^a-z0-9]+/g, '-') : (sub.slug || ''),
+      productCount: Number(sub?.productCount || 0)
     }))
   };
 }
@@ -1099,28 +1101,6 @@ export function saveAdminCategories(categories) {
   } catch (error) {
     console.error('Error saving admin categories:', error);
   }
-}
-
-// CREATE CATEGORY
-export async function createAdminCategory(catData) {
-  const response = await categoriesApi.create(catData);
-
-  const createdCategory =
-    response?.category ||
-    response?.data?.category ||
-    response?.data ||
-    response;
-
-  const newCategory = normalizeCategory(createdCategory);
-
-  const categories = getAdminCategories();
-
-  saveAdminCategories([
-    ...categories.filter((c) => c.id !== newCategory.id),
-    newCategory
-  ]);
-
-  return newCategory;
 }
 
 // UPDATE CATEGORY
@@ -1173,19 +1153,29 @@ export async function addSubcategory(catId, subcat) {
   return normalized;
 }
 
-// DELETE CATEGORY
-export async function deleteAdminCategory(id) {
-  await categoriesApi.delete(id);
+// UPDATE SUBCATEGORY
+export async function updateSubcategory(catId, subId, fields) {
+  const response = await categoriesApi.updateSubcategory(catId, subId, fields);
+
+  const updatedCategory =
+    response?.category ||
+    response?.data?.category ||
+    response?.data ||
+    response;
+
+  const normalized = normalizeCategory(updatedCategory);
 
   const categories = getAdminCategories();
 
-  saveAdminCategories(
-    categories.filter(
-      (category) => String(category.id) !== String(id)
-    )
+  const updated = categories.map((category) =>
+    String(category.id) === String(catId)
+      ? normalized
+      : category
   );
 
-  return true;
+  saveAdminCategories(updated);
+
+  return normalized;
 }
 // ==========================================
 // 9. SALES & ANALYTICS SERVICE
@@ -1398,55 +1388,55 @@ export async function addAdminReplyToTicket(id, message, isInternalNote = false,
 export const DEFAULT_ADMIN_REPORTS = [
   {
     id: 'rep_sales_gmv',
-    name: 'Gross Marketplace Volume & Financial Ledger',
-    category: 'Financial',
-    period: 'Current Month (Nov 2026)',
-    description: 'Comprehensive breakdown of customer orders, gross transaction volume, dealer payouts, and net platform commissions.',
-    lastGenerated: 'Today, Real-time',
+    name: 'Orders & Sales Report',
+    category: 'Orders',
+    period: 'Live Data',
+    description: 'Customer orders, order totals, payment methods, payment status, and delivery status.',
+    lastGenerated: 'Real-time',
     type: 'orders'
   },
   {
     id: 'rep_dealer_settlements',
-    name: 'Dealer Payout & Escrow Settlement Statement',
-    category: 'Merchant Operations',
-    period: 'Active Cycle (7-Day)',
-    description: 'Cleared settlements, pending escrow holds, UTR transfer references, and 1% TDS/TCS tax withholding compliance ledger.',
-    lastGenerated: 'Nov 27, 2026',
+    name: 'Dealer Payouts & Settlements Report',
+    category: 'Payments',
+    period: 'Active Cycle',
+    description: 'Dealer gross sales, platform fees deducted, net payout amounts, and settlement status.',
+    lastGenerated: 'Real-time',
     type: 'settlements'
   },
   {
     id: 'rep_inventory_valuation',
-    name: 'Catalog Inventory & Depot Stock Valuation',
-    category: 'Inventory & Logistics',
-    period: 'Real-time Snapshot',
-    description: 'SKU quantities on hand, safety stock breach alerts, unit pricing, and aggregate warehouse inventory valuation.',
-    lastGenerated: 'Today',
+    name: 'Products & Inventory Stock Report',
+    category: 'Inventory',
+    period: 'Live Snapshot',
+    description: 'Product SKUs, categories, dealers, available stock quantities, thresholds, and valuation.',
+    lastGenerated: 'Real-time',
     type: 'inventory'
   },
   {
     id: 'rep_merchant_compliance',
-    name: 'Merchant Enterprise KYC & Compliance Audit',
-    category: 'Governance & Risk',
-    period: 'Quarterly Audit (Q3)',
-    description: 'Onboarded dealers, GSTIN tax validation status, commercial store classifications, and verification approval audit.',
-    lastGenerated: 'Yesterday',
+    name: 'Dealer Directory & KYC Report',
+    category: 'Dealers',
+    period: 'Live Directory',
+    description: 'Onboarded dealers, dealer codes, contact details, GSTINs, KYC status, and product counts.',
+    lastGenerated: 'Real-time',
     type: 'dealers'
   },
   {
     id: 'rep_support_sla',
-    name: 'Cargo Disputes & Customer Support SLA Log',
-    category: 'Customer Success',
-    period: 'Past 30 Days',
-    description: 'Transit damage complaints, resolution time tracking, dealer escalations, and customer satisfaction ratings.',
-    lastGenerated: 'Nov 26, 2026',
+    name: 'Support Tickets & Disputes Report',
+    category: 'Support',
+    period: 'All Tickets',
+    description: 'Customer and dealer support tickets, subjects, priorities, statuses, and timestamps.',
+    lastGenerated: 'Real-time',
     type: 'tickets'
   },
   {
     id: 'rep_audit_trail',
-    name: 'Cryptographic Security & System Action Ledger',
-    category: 'Security & Compliance',
-    period: 'All-time Immutable',
-    description: 'Full chronological administrative action log, operator IP addresses, and taxonomy configuration revisions.',
+    name: 'Admin Audit Logs Report',
+    category: 'Audit Logs',
+    period: 'All Events',
+    description: 'Chronological admin activity log with operator details, actions, target modules, and timestamps.',
     lastGenerated: 'Real-time',
     type: 'audit'
   }

@@ -16,6 +16,7 @@ import {
   Ban
 } from 'lucide-react';
 import { formatPrice } from '../../../utils/formatters';
+import { formatReturnPolicyLabel } from '../../../utils/returnPolicy';
 import { calculateHaversineDistance, formatDistance } from '../../../utils/distance';
 import { useCustomerLocation } from '../../../hooks/useCustomerLocation';
 
@@ -479,11 +480,16 @@ export default function ProductPurchasePanel({
             {product.warranty || 'OEM Warranty with Doorstep Service'}
           </span>
         </div>
-        <div className="flex items-center gap-2 text-neutral-600">
-          <RotateCcw className="w-4 h-4 text-[#1B4332] shrink-0" />
-          <span className="font-medium text-[11.5px]">
-            7-Day Replacement guarantee for damaged or defective items
-          </span>
+        <div className="flex items-start gap-2 text-neutral-700 bg-[#F8FAF5] border border-neutral-200/70 rounded-xl p-2.5 mt-1">
+          <RotateCcw className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
+          <div className="flex flex-col gap-0.5">
+            <span className="font-bold text-[11.5px] text-[#012D1D]">
+              {formatReturnPolicyLabel(product.returnPolicy).title}
+            </span>
+            <span className="text-[11px] text-neutral-600 leading-snug">
+              {formatReturnPolicyLabel(product.returnPolicy).detail}
+            </span>
+          </div>
         </div>
       </div>
     </div>

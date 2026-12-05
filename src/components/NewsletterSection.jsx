@@ -17,7 +17,7 @@ export default function NewsletterSection() {
   };
 
   return (
-    <section className="w-full bg-[#F7F3EA] py-12 sm:py-16 md:py-20 border-b border-neutral-200/60">
+    <section className="w-full bg-[#FAF9F6] py-12 sm:py-16 md:py-20 border-b border-neutral-200/60">
       <div className="max-w-[820px] mx-auto px-4 sm:px-6 text-center">
         {/* Mail Icon */}
         <div className="w-11 h-11 sm:w-12 sm:h-12 bg-[#0A3325]/10 rounded-2xl flex items-center justify-center mx-auto mb-3 sm:mb-4 text-[#0A3325]">

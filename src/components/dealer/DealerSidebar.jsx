@@ -9,14 +9,16 @@ import {
   Settings, 
   HelpCircle, 
   X,
-  ExternalLink
+  ExternalLink,
+  Star
 } from 'lucide-react';
 
 const NAV_ITEMS = [
-  { name: 'Overview', path: '/dealer/dashboard', icon: LayoutDashboard },
+  { name: 'Overview', path: '/dealer/overview', icon: LayoutDashboard },
   { name: 'Products', path: '/dealer/products', icon: Package },
   { name: 'Inventory', path: '/dealer/inventory', icon: Boxes },
   { name: 'Orders', path: '/dealer/orders', icon: ShoppingCart },
+  { name: 'Product Reviews', path: '/dealer/reviews', icon: Star },
   { name: 'Analytics', path: '/dealer/analytics', icon: BarChart3 },
   { name: 'Store Settings', path: '/dealer/store-settings', icon: Settings },
   { name: 'Help & Support', path: '/dealer/help-support', icon: HelpCircle },
@@ -26,8 +28,8 @@ export default function DealerSidebar({ mobileOpen, onCloseMobile }) {
   const location = useLocation();
 
   const isItemActive = (path) => {
-    if (path === '/dealer/dashboard') {
-      return location.pathname === '/dealer/dashboard' || location.pathname === '/dealer/overview';
+    if (path === '/dealer/overview') {
+      return location.pathname === '/dealer/overview' || location.pathname === '/dealer/dashboard';
     }
     if (path === '/dealer/products') {
       return location.pathname.startsWith('/dealer/products');

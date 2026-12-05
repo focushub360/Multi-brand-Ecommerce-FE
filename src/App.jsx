@@ -1,5 +1,6 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { getBuiltInCategoryPath } from './utils/categoryRouting';
 import HomePage from './pages/HomePage';
 import AgriculturePage from './pages/AgriculturePage';
 import AgricultureProductDetailPage from './pages/AgricultureProductDetailPage';
@@ -30,6 +31,7 @@ import AdminSupportPage from './pages/admin/AdminSupportPage';
 import AdminCustomerSupportPage from './pages/admin/AdminCustomerSupportPage';
 import AdminReportsPage from './pages/admin/AdminReportsPage';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage';
+import AdminNotificationsPage from './pages/admin/AdminNotificationsPage';
 import AdminProtectedRoute from './components/admin/AdminProtectedRoute';
 
 // GROVE Dealer Portal Pages
@@ -43,6 +45,9 @@ import DealerOrderDetails from './pages/dealer/DealerOrderDetails';
 import DealerAnalytics from './pages/dealer/DealerAnalytics';
 import DealerStoreSettings from './pages/dealer/DealerStoreSettings';
 import DealerHelpSupport from './pages/dealer/DealerHelpSupport';
+import DealerReviewsPage from './pages/dealer/DealerReviewsPage';
+import DealerNotificationsPage from './pages/dealer/DealerNotificationsPage';
+import AdminReviewsPage from './pages/admin/AdminReviewsPage';
 
 // GROVE Customer Shopping & Account Pages
 import WishlistPage from './pages/customer/WishlistPage';
@@ -53,7 +58,17 @@ import OrdersPage from './pages/customer/OrdersPage';
 import OrderDetailsPage from './pages/customer/OrderDetailsPage';
 import AddressesPage from './pages/customer/AddressesPage';
 import CustomerSupportPage from './pages/customer/CustomerSupportPage';
-import CategoryComingSoonPage from './pages/CategoryComingSoonPage';
+import PrivacyPolicyPage from './pages/legal/PrivacyPolicyPage';
+import DealerCodeOfConductPage from './pages/legal/DealerCodeOfConductPage';
+import B2BTermsOfServicePage from './pages/legal/B2BTermsOfServicePage';
+import TermsAndConditionsPage from './pages/legal/TermsAndConditionsPage';
+import ReturnsRefundsPage from './pages/info/ReturnsRefundsPage';
+import AboutGrovePage from './pages/info/AboutGrovePage';
+
+function CategorySlugRedirect() {
+  const { slug } = useParams();
+  return <Navigate to={getBuiltInCategoryPath(slug)} replace />;
+}
 
 export default function App() {
   return (
@@ -69,11 +84,18 @@ export default function App() {
         <Route path="/automotive" element={<AutomotivePage />} />
         <Route path="/automotive/product/:productId" element={<ProductDetailPage />} />
         <Route path="/groceries" element={<GroceriesPage />} />
-        <Route path="/category/:slug" element={<CategoryComingSoonPage />} />
+        <Route path="/groceries/product/:productId" element={<ProductDetailPage />} />
+        <Route path="/category/:slug" element={<CategorySlugRedirect />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/become-a-dealer" element={<BecomeDealerPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+        <Route path="/dealer-code-of-conduct" element={<DealerCodeOfConductPage />} />
+        <Route path="/b2b-terms-of-service" element={<B2BTermsOfServicePage />} />
+        <Route path="/terms-and-conditions" element={<TermsAndConditionsPage />} />
+        <Route path="/returns-and-refunds" element={<ReturnsRefundsPage />} />
+        <Route path="/about" element={<AboutGrovePage />} />
 
         {/* Fallback Product Detail Route Aliases */}
         <Route path="/product/:productId" element={<AgricultureProductDetailPage />} />
@@ -203,6 +225,18 @@ export default function App() {
           } 
         />
         <Route 
+          path="/admin/deletion-requests" 
+          element={
+            <AdminProtectedRoute>
+              <AdminReviewsPage />
+            </AdminProtectedRoute>
+          } 
+        />
+        <Route 
+          path="/admin/reviews" 
+          element={<Navigate to="/admin/deletion-requests" replace />} 
+        />
+        <Route 
           path="/admin/users" 
           element={
             <AdminProtectedRoute>
@@ -251,6 +285,14 @@ export default function App() {
           } 
         />
         <Route 
+          path="/admin/notifications" 
+          element={
+            <AdminProtectedRoute>
+              <AdminNotificationsPage />
+            </AdminProtectedRoute>
+          } 
+        />
+        <Route 
           path="/admin/customer-support" 
           element={
             <AdminProtectedRoute>
@@ -276,19 +318,19 @@ export default function App() {
         />
 
         {/* Protected Dealer Portal Routes */}
-        <Route path="/dealer" element={<Navigate to="/dealer/dashboard" replace />} />
-        <Route path="/dealer/" element={<Navigate to="/dealer/dashboard" replace />} />
+        <Route path="/dealer" element={<Navigate to="/dealer/overview" replace />} />
+        <Route path="/dealer/" element={<Navigate to="/dealer/overview" replace />} />
         <Route 
           path="/dealer/dashboard" 
+          element={<Navigate to="/dealer/overview" replace />} 
+        />
+        <Route 
+          path="/dealer/overview" 
           element={
             <ProtectedRoute allowedRole="dealer">
               <DealerDashboard />
             </ProtectedRoute>
           } 
-        />
-        <Route 
-          path="/dealer/overview" 
-          element={<Navigate to="/dealer/dashboard" replace />} 
         />
         <Route 
           path="/dealer/products" 
@@ -347,6 +389,14 @@ export default function App() {
           } 
         />
         <Route 
+          path="/dealer/reviews" 
+          element={
+            <ProtectedRoute allowedRole="dealer">
+              <DealerReviewsPage />
+            </ProtectedRoute>
+          } 
+        />
+        <Route 
           path="/dealer/store-settings" 
           element={
             <ProtectedRoute allowedRole="dealer">
@@ -359,6 +409,14 @@ export default function App() {
           element={
             <ProtectedRoute allowedRole="dealer">
               <DealerHelpSupport />
+            </ProtectedRoute>
+          } 
+        />
+        <Route 
+          path="/dealer/notifications" 
+          element={
+            <ProtectedRoute allowedRole="dealer">
+              <DealerNotificationsPage />
             </ProtectedRoute>
           } 
         />

@@ -25,18 +25,29 @@ export default function BestSellers() {
         console.warn('Backend categories fetch in BestSellers:', err.message);
       });
 
-    // Fetch popular products from MongoDB
-    productsApi.getAll({ limit: 24, sort: 'rating' })
+    // Fetch popular products from MongoDB and filter to 40%+ discount deals only
+    productsApi.getAll({ limit: 100, sort: 'rating' })
       .then((res) => {
         if (!isMounted) return;
         const serverProds = res?.products || res?.data?.products || res?.data || (Array.isArray(res) ? res : []);
         if (serverProds.length > 0) {
-          const normalized = serverProds.map((p) => ({
+          const discounted = serverProds
+            .map((p) => {
+              const mrp = Number(p.mrp || p.price || 0);
+              const price = Number(p.price || 0);
+              const computedDiscount = mrp > price && mrp > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
+              const effectiveDiscount = Math.max(Number(p.discount || 0), computedDiscount);
+              return { p, effectiveDiscount };
+            })
+            .filter(({ effectiveDiscount }) => effectiveDiscount >= 40)
+            .sort((a, b) => b.effectiveDiscount - a.effectiveDiscount || (Number(b.p.rating || 0) - Number(a.p.rating || 0)));
+
+          const normalized = discounted.map(({ p, effectiveDiscount }) => ({
             id: p.id || p._id,
             dealerId: p.dealerCode || 'DEALER_001',
             name: p.name,
             category: p.categoryName || p.category || 'General',
-            discount: `-${p.discount || 10}%`,
+            discount: `-${effectiveDiscount}%`,
             rating: p.rating || 4.5,
             reviews: p.reviewCount || 40,
             price: `₹${Number(p.price).toLocaleString('en-IN')}`,
@@ -69,23 +80,15 @@ export default function BestSellers() {
       });
 
   return (
-    <section id="best-sellers" className="w-full bg-[#F7F3EA] pt-8 sm:pt-10 lg:pt-12 pb-7 md:pb-8 border-b border-neutral-200/50">
+    <section id="best-sellers" className="w-full bg-white pt-10 sm:pt-12 lg:pt-14 pb-8 md:pb-10 border-b border-neutral-200/60">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16">
         {/* Section Header Row */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 pb-3.5 md:pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 pb-4 md:pb-5">
           {/* Left Title Area */}
           <div>
-            {/* Crimson Label */}
-            <div className="flex items-center gap-2">
-              <span className="w-4 h-[2px] bg-[#FF383F] inline-block rounded-full" />
-              <span className="text-[10px] md:text-[10.5px] font-extrabold text-[#FF383F] tracking-[0.14em] uppercase">
-                POPULAR PICKS
-              </span>
-            </div>
-
             {/* Main Section Heading */}
             <h2 
-              className="text-[28px] sm:text-[36px] md:text-[40px] lg:text-[46px] font-extrabold text-neutral-900 tracking-[-0.03em] leading-none mt-1 select-none"
+              className="text-[28px] sm:text-[36px] md:text-[42px] lg:text-[46px] font-extrabold text-neutral-900 tracking-[-0.03em] leading-none select-none"
               style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif" }}
             >
               Best Sellers
@@ -93,7 +96,7 @@ export default function BestSellers() {
 
             {/* Subtitle */}
             <p className="text-xs sm:text-[13px] md:text-[13.5px] text-neutral-500 font-medium mt-1">
-              Top products from across GROVE marketplace.
+              Top deals with 40%+ discount across GROVE marketplace.
             </p>
           </div>
 
@@ -132,8 +135,8 @@ export default function BestSellers() {
           </div>
         ) : (
           <div className="py-12 px-6 rounded-2xl bg-white border border-neutral-200/70 text-center mt-4">
-            <h4 className="text-sm font-bold text-neutral-800">No products found in {activeCategory} yet</h4>
-            <p className="text-xs text-neutral-500 mt-1">Our verified dealers are stocking new inventory for this category.</p>
+            <h4 className="text-sm font-bold text-neutral-800">No 40%+ discount best sellers found in {activeCategory} yet</h4>
+            <p className="text-xs text-neutral-500 mt-1">Check back soon for new 40%+ off deals from our verified dealers.</p>
           </div>
         )}
       </div>

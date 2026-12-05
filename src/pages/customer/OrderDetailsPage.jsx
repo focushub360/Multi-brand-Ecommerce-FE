@@ -14,7 +14,12 @@ import {
   HelpCircle, 
   ShieldCheck,
   Calendar,
-  AlertCircle
+  AlertCircle,
+  Star,
+  Pencil,
+  Trash2,
+  ThumbsUp,
+  MessageSquare
 } from 'lucide-react';
 import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
@@ -25,9 +30,13 @@ import {
   fetchCustomerOrderById,
   syncCustomerOrders,
   cancelOrder, 
+  requestOrderItemReturn,
   formatCurrency, 
   formatOrderDate 
 } from '../../services/orderService';
+import { reviewsApi } from '../../services/apiClient';
+import OrderReturnModal, { DeliveredItemReturnAction } from '../../components/customer/OrderReturnModal';
+import OrderReviewModal from '../../components/customer/OrderReviewModal';
 
 export default function OrderDetailsPage() {
   const { orderId } = useParams();
@@ -38,8 +47,16 @@ export default function OrderDetailsPage() {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
-  const [cancelReason, setCancelReason] = useState('Change in farming requirement');
+  const [cancelReason, setCancelReason] = useState('Ordered by mistake / duplicate order');
+  const [customCancelReason, setCustomCancelReason] = useState('');
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [isReturning, setIsReturning] = useState(false);
+  const [returnError, setReturnError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [orderReviews, setOrderReviews] = useState([]);
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState('');
 
   useEffect(() => {
     let isMounted = true;
@@ -114,6 +131,62 @@ export default function OrderDetailsPage() {
     };
   }, [customer?.id, orderId]);
 
+  useEffect(() => {
+    if (!order?.orderId || String(order.status || '').toLowerCase() !== 'delivered') return;
+    let mounted = true;
+    reviewsApi.getByOrder(order.orderId)
+      .then((list) => {
+        if (mounted && Array.isArray(list)) setOrderReviews(list);
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, [order?.orderId, order?.status]);
+
+  const handleSaveReview = async ({ reviewId, productId, rating, title, comment }) => {
+    if (!order?.orderId) return;
+    setIsSubmittingReview(true);
+    setReviewError('');
+    try {
+      if (reviewId) {
+        const updated = await reviewsApi.update(reviewId, { rating, title, comment });
+        setOrderReviews((prev) => prev.map((r) => (r.id === reviewId ? updated : r)));
+        setFeedback('Your review has been updated.');
+      } else {
+        const created = await reviewsApi.create({
+          orderNumber: order.orderId,
+          productId,
+          rating,
+          title,
+          comment
+        });
+        setOrderReviews((prev) => [created, ...prev]);
+        setFeedback('Thank you! Your review has been published.');
+      }
+      setReviewTarget(null);
+      setTimeout(() => setFeedback(''), 3000);
+    } catch (err) {
+      setReviewError(err.message || 'Unable to save review.');
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
+
+  const handleDeleteReview = async (reviewId) => {
+    setIsSubmittingReview(true);
+    setReviewError('');
+    try {
+      await reviewsApi.remove(reviewId);
+      setOrderReviews((prev) => prev.filter((r) => r.id !== reviewId));
+      setReviewTarget(null);
+      setFeedback('Your review has been deleted.');
+      setTimeout(() => setFeedback(''), 3000);
+    } catch (err) {
+      setReviewError(err.message || 'Unable to delete review.');
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
+
   const handleBuyAgain = (item) => {
     addToCart(item, item.quantity || 1);
     setFeedback(`"${item.name}" added to your cart.`);
@@ -130,16 +203,42 @@ export default function OrderDetailsPage() {
 
   const handleConfirmCancel = () => {
     if (!order || !customer?.id) return;
+    const finalReason = cancelReason === 'Other' ? customCancelReason.trim() : cancelReason;
+    if (!finalReason) {
+      alert('Please enter a reason for cancellation.');
+      return;
+    }
     try {
-      const res = cancelOrder(customer.id, order.orderId, cancelReason);
+      const res = cancelOrder(customer.id, order.orderId, finalReason);
       if (res.success) {
         setCancelModalOpen(false);
+        setCustomCancelReason('');
         loadOrder();
         setFeedback('Your order has been cancelled successfully.');
         setTimeout(() => setFeedback(''), 4000);
       }
     } catch (err) {
       alert(err.message || 'Failed to cancel order.');
+    }
+  };
+
+  const handleConfirmReturn = async ({ orderId: targetOrderId, productId, requestedAction, reason, comments }) => {
+    if (!customer?.id) return;
+    setIsReturning(true);
+    setReturnError('');
+    try {
+      await requestOrderItemReturn(customer.id, targetOrderId, { productId, requestedAction, reason, comments });
+      setReturnTarget(null);
+      loadOrder();
+      setFeedback('Return request submitted successfully.');
+      setTimeout(() => setFeedback(''), 4000);
+      fetchCustomerOrderById(id, customer.id).then((fresh) => {
+        if (fresh) setOrder(fresh);
+      }).catch(() => {});
+    } catch (err) {
+      setReturnError(err.message || 'Failed to submit return request.');
+    } finally {
+      setIsReturning(false);
     }
   };
 
@@ -182,13 +281,22 @@ export default function OrderDetailsPage() {
     );
   }
 
-  const canCancel = order.status !== 'Delivered' && order.status !== 'Cancelled';
+  const statusStr = String(order.status || '');
+  const isDelivered = statusStr.toLowerCase() === 'delivered';
+  const returnLifecycleStatuses = ['Return Requested', 'Return Approved', 'Return Rejected', 'Return Completed'];
+  const isReturnLifecycle = returnLifecycleStatuses.includes(statusStr);
+  const isReturnRejected = statusStr === 'Return Rejected';
+  const canCancel = !isDelivered && !isReturnLifecycle && statusStr !== 'Cancelled';
 
-  // Standard pipeline steps
+  // Standard pipeline steps vs Return lifecycle steps
   const standardSteps = ['Order Placed', 'Processing', 'Shipped', 'Out for Delivery', 'Delivered'];
-  const getStepIndex = (statusStr) => {
-    if (!statusStr || statusStr === 'Cancelled') return -1;
-    const s = String(statusStr).toLowerCase();
+  const returnSteps = isReturnRejected
+    ? ['Delivered', 'Return Requested', 'Return Rejected']
+    : ['Delivered', 'Return Requested', 'Return Accepted', 'Return Completed'];
+
+  const getStepIndex = (val) => {
+    if (!val || val === 'Cancelled') return -1;
+    const s = String(val).toLowerCase();
     if (s === 'delivered') return 4;
     if (s === 'out for delivery') return 3;
     if (s === 'shipped' || s === 'dispatched' || s === 'in transit') return 2;
@@ -197,7 +305,20 @@ export default function OrderDetailsPage() {
     return 0;
   };
 
-  const currentStepIndex = getStepIndex(order.status);
+  const getReturnStepIndex = (val) => {
+    if (val === 'Return Completed') return 3;
+    if (val === 'Return Approved' || val === 'Return Rejected') return 2;
+    if (val === 'Return Requested') return 1;
+    return 0;
+  };
+
+  const activeSteps = isReturnLifecycle ? returnSteps : standardSteps;
+  const currentStepIndex = isReturnLifecycle ? getReturnStepIndex(statusStr) : getStepIndex(statusStr);
+  const trackInsetPct = isReturnLifecycle ? (isReturnRejected ? 16.6 : 12.5) : 10;
+  const maxTrackWidthPct = 100 - trackInsetPct * 2;
+  const progressWidthPct = activeSteps.length > 1
+    ? Math.min(maxTrackWidthPct, Math.max(0, (currentStepIndex / (activeSteps.length - 1)) * maxTrackWidthPct))
+    : 0;
 
   return (
     <div className="min-h-screen bg-[#F3FCF3]/40 flex flex-col">
@@ -251,14 +372,16 @@ export default function OrderDetailsPage() {
           </div>
 
           <div className="flex items-center gap-3 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-semibold rounded-xl transition-colors flex items-center gap-1.5 shadow-sm"
-            >
-              <FileText className="w-4 h-4 text-gray-500" />
-              <span>Print Invoice</span>
-            </button>
+            {isDelivered && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-semibold rounded-xl transition-colors flex items-center gap-1.5 shadow-sm"
+              >
+                <FileText className="w-4 h-4 text-gray-500" />
+                <span>Print Invoice</span>
+              </button>
+            )}
 
             {canCancel && (
               <button
@@ -277,12 +400,20 @@ export default function OrderDetailsPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-gray-100 gap-3">
             <div>
               <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500">
-                Delivery Tracker
+                {isReturnLifecycle ? 'Return Tracker' : 'Delivery Tracker'}
               </h2>
               <p className="text-base font-extrabold text-gray-900 mt-1">
-                {order.status === 'Delivered' ? (
+                {statusStr === 'Return Completed' ? (
+                  <span className="text-emerald-700">Return &amp; Refund Completed</span>
+                ) : statusStr === 'Return Approved' ? (
+                  <span className="text-emerald-700">Return Accepted — Processing Pickup / Refund</span>
+                ) : statusStr === 'Return Rejected' ? (
+                  <span className="text-rose-600">Return Request Rejected</span>
+                ) : statusStr === 'Return Requested' ? (
+                  <span className="text-amber-700">Return Requested — Awaiting Dealer Review</span>
+                ) : statusStr === 'Delivered' ? (
                   <span className="text-emerald-700">Delivered on {formatOrderDate(order.deliveredAt || order.estimatedDelivery)}</span>
-                ) : order.status === 'Cancelled' ? (
+                ) : statusStr === 'Cancelled' ? (
                   <span className="text-rose-600">Order Cancelled</span>
                 ) : (
                   <span>Expected Delivery: {formatOrderDate(order.estimatedDelivery)}</span>
@@ -303,34 +434,148 @@ export default function OrderDetailsPage() {
           {/* Stepper Pipeline (if not cancelled) */}
           {order.status !== 'Cancelled' ? (
             <div className="pt-6">
-              <div className="relative">
+              {/* Flipkart-style Vertical Stepper for Mobile (< sm) */}
+              <div className="sm:hidden flex flex-col">
+                {activeSteps.map((stepName, idx) => {
+                  const isDone = idx < currentStepIndex;
+                  const isCurrent = idx === currentStepIndex;
+                  const isRejectedStep = isReturnRejected && isCurrent;
+                  const isLast = idx === activeSteps.length - 1;
+                  const isSegmentFilled = idx < currentStepIndex;
+
+                  return (
+                    <div key={`v-${stepName}`} className="relative flex items-start gap-4 pb-6 last:pb-0">
+                      {!isLast && (
+                        <div
+                          className={`absolute left-[19px] top-10 bottom-0 w-0.5 transition-colors duration-500 ${
+                            isSegmentFilled
+                              ? (isReturnRejected && idx + 1 === currentStepIndex ? 'bg-rose-500' : 'bg-[#1B4332]')
+                              : 'bg-gray-200'
+                          }`}
+                        />
+                      )}
+
+                      <div className="relative shrink-0 z-10">
+                        {isCurrent && (
+                          <span className={`absolute -inset-1 rounded-full opacity-75 animate-ping ${
+                            isRejectedStep ? 'bg-rose-400' : 'bg-emerald-400'
+                          }`} />
+                        )}
+                        <div className={`relative w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs transition-all ${
+                          isRejectedStep
+                            ? 'bg-rose-600 text-white ring-4 ring-rose-200 shadow-md'
+                            : isCurrent
+                            ? 'bg-[#012D1D] text-white ring-4 ring-emerald-200 shadow-md'
+                            : isDone
+                            ? 'bg-[#1B4332] text-white ring-2 ring-[#E9F3ED] shadow-xs'
+                            : 'bg-white text-gray-400 border border-gray-200 shadow-2xs'
+                        }`}>
+                          {isRejectedStep ? (
+                            <XCircle className="w-5 h-5 text-white" />
+                          ) : isCurrent ? (
+                            isReturnLifecycle ? (
+                              idx === 1 ? (
+                                <RotateCcw className="w-4 h-4 text-emerald-300 animate-spin" style={{ animationDuration: '3s' }} />
+                              ) : (
+                                <CheckCircle2 className="w-5 h-5 text-emerald-300" />
+                              )
+                            ) : idx === 4 ? (
+                              <CheckCircle2 className="w-5 h-5 text-emerald-300" />
+                            ) : idx === 2 || idx === 3 ? (
+                              <Truck className="w-4 h-4 text-emerald-300 animate-pulse" />
+                            ) : idx === 1 ? (
+                              <Clock className="w-4 h-4 text-emerald-300 animate-pulse" />
+                            ) : (
+                              <Package className="w-4 h-4 text-emerald-300" />
+                            )
+                          ) : isDone ? (
+                            <CheckCircle2 className="w-4 h-4 text-white" />
+                          ) : (
+                            <span className="text-gray-400 font-semibold">{idx + 1}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex-1 pt-1.5 flex items-center justify-between gap-2">
+                        <div>
+                          <p className={`text-sm font-bold leading-tight ${
+                            isRejectedStep ? 'text-rose-700' : isCurrent ? 'text-[#012D1D]' : isDone ? 'text-gray-800' : 'text-gray-400'
+                          }`}>
+                            {stepName}
+                          </p>
+                          <p className="text-[11px] text-gray-500 mt-0.5">
+                            {isRejectedStep ? 'Rejected by dealer' : isCurrent ? 'Current stage' : isDone ? 'Completed' : 'Pending'}
+                          </p>
+                        </div>
+                        {isCurrent && (
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase border flex items-center gap-1 shrink-0 ${
+                            isRejectedStep
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-[#E9F3ED] text-[#1B4332] border-[#c4e3cf]'
+                          }`}>
+                            <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                              isRejectedStep ? 'bg-rose-600' : 'bg-emerald-600'
+                            }`} />
+                            {isRejectedStep ? 'Rejected' : 'Active'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Horizontal Stepper for Tablet & Desktop (>= sm) */}
+              <div className="hidden sm:block relative">
                 {/* Horizontal Progress Track for sm and up screens */}
-                <div className="hidden sm:block absolute top-5 left-[10%] right-[10%] h-1 bg-gray-200 rounded-full" />
-                <div 
-                  className="hidden sm:block absolute top-5 left-[10%] h-1 bg-gradient-to-r from-[#012D1D] via-[#1B4332] to-[#52B788] rounded-full transition-all duration-700 ease-out shadow-xs" 
-                  style={{ width: `${Math.min(80, Math.max(0, (currentStepIndex / 4) * 80))}%` }} 
+                <div
+                  className="hidden sm:block absolute top-5 h-1 bg-gray-200 rounded-full"
+                  style={{ left: `${trackInsetPct}%`, right: `${trackInsetPct}%` }}
+                />
+                <div
+                  className={`hidden sm:block absolute top-5 h-1 rounded-full transition-all duration-700 ease-out shadow-xs ${
+                    isReturnRejected
+                      ? 'bg-gradient-to-r from-[#012D1D] via-amber-500 to-rose-600'
+                      : 'bg-gradient-to-r from-[#012D1D] via-[#1B4332] to-[#52B788]'
+                  }`}
+                  style={{ left: `${trackInsetPct}%`, width: `${progressWidthPct}%` }}
                 />
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-y-6 sm:gap-y-0 gap-x-2 relative z-10">
-                  {standardSteps.map((stepName, idx) => {
+                <div className={`grid grid-cols-2 ${
+                  isReturnLifecycle ? (isReturnRejected ? 'sm:grid-cols-3' : 'sm:grid-cols-4') : 'sm:grid-cols-5'
+                } gap-y-6 sm:gap-y-0 gap-x-2 relative z-10`}>
+                  {activeSteps.map((stepName, idx) => {
                     const isDone = idx < currentStepIndex;
                     const isCurrent = idx === currentStepIndex;
+                    const isRejectedStep = isReturnRejected && isCurrent;
 
                     return (
                       <div key={stepName} className="flex flex-col items-center text-center">
                         <div className="relative mb-2">
                           {isCurrent && (
-                            <span className="absolute -inset-1 rounded-full bg-emerald-400 opacity-75 animate-ping" />
+                            <span className={`absolute -inset-1 rounded-full opacity-75 animate-ping ${
+                              isRejectedStep ? 'bg-rose-400' : 'bg-emerald-400'
+                            }`} />
                           )}
                           <div className={`relative w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs transition-all ${
-                            isCurrent
+                            isRejectedStep
+                              ? 'bg-rose-600 text-white ring-4 ring-rose-200 shadow-md scale-105'
+                              : isCurrent
                               ? 'bg-[#012D1D] text-white ring-4 ring-emerald-200 shadow-md scale-105'
                               : isDone
                               ? 'bg-[#1B4332] text-white ring-2 ring-[#E9F3ED] shadow-xs'
                               : 'bg-white text-gray-400 border border-gray-200 shadow-2xs'
                           }`}>
-                            {isCurrent ? (
-                              idx === 4 ? (
+                            {isRejectedStep ? (
+                              <XCircle className="w-5 h-5 text-white" />
+                            ) : isCurrent ? (
+                              isReturnLifecycle ? (
+                                idx === 1 ? (
+                                  <RotateCcw className="w-4 h-4 text-emerald-300 animate-spin" style={{ animationDuration: '3s' }} />
+                                ) : (
+                                  <CheckCircle2 className="w-5 h-5 text-emerald-300" />
+                                )
+                              ) : idx === 4 ? (
                                 <CheckCircle2 className="w-5 h-5 text-emerald-300" />
                               ) : idx === 2 || idx === 3 ? (
                                 <Truck className="w-4 h-4 text-emerald-300 animate-pulse" />
@@ -348,15 +593,21 @@ export default function OrderDetailsPage() {
                         </div>
 
                         <span className={`text-xs font-bold ${
-                          isCurrent ? 'text-[#012D1D]' : isDone ? 'text-gray-800' : 'text-gray-400'
+                          isRejectedStep ? 'text-rose-700' : isCurrent ? 'text-[#012D1D]' : isDone ? 'text-gray-800' : 'text-gray-400'
                         }`}>
                           {stepName}
                         </span>
 
                         {isCurrent && (
-                          <span className="mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-[#E9F3ED] text-[#1B4332] border border-[#c4e3cf] flex items-center gap-1 shadow-2xs">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                            Active
+                          <span className={`mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase border flex items-center gap-1 shadow-2xs ${
+                            isRejectedStep
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-[#E9F3ED] text-[#1B4332] border-[#c4e3cf]'
+                          }`}>
+                            <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                              isRejectedStep ? 'bg-rose-600' : 'bg-emerald-600'
+                            }`} />
+                            {isRejectedStep ? 'Rejected' : 'Active'}
                           </span>
                         )}
                       </div>
@@ -411,14 +662,16 @@ export default function OrderDetailsPage() {
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
                   Ordered Items ({order.items?.length || 0})
                 </h3>
-                <button
-                  type="button"
-                  onClick={handleReorderAll}
-                  className="text-xs font-bold text-[#1B4332] hover:text-[#012D1D] flex items-center gap-1.5 hover:underline"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reorder All Items</span>
-                </button>
+                {isDelivered && (
+                  <button
+                    type="button"
+                    onClick={handleReorderAll}
+                    className="text-xs font-bold text-[#1B4332] hover:text-[#012D1D] flex items-center gap-1.5 hover:underline"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reorder All Items</span>
+                  </button>
+                )}
               </div>
 
               <div className="divide-y divide-gray-100">
@@ -467,20 +720,144 @@ export default function OrderDetailsPage() {
                           {formatCurrency(item.subtotal || item.price * item.quantity)}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleBuyAgain(item)}
-                          className="px-3 py-1.5 rounded-lg bg-[#E9F3ED] hover:bg-[#d8ecdf] text-[#012D1D] text-xs font-bold transition-colors flex items-center gap-1 border border-[#c4e3cf]"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Buy Again</span>
-                        </button>
+                        {isDelivered && (
+                          <div className="flex flex-wrap items-center gap-2 justify-end">
+                            <DeliveredItemReturnAction
+                              item={item}
+                              deliveredAt={order.deliveredAt}
+                              onOpenReturn={(selectedItem) => {
+                                setReturnError('');
+                                setReturnTarget({ orderId: order.orderId, item: selectedItem });
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleBuyAgain(item)}
+                              className="px-3 py-1.5 rounded-lg bg-[#E9F3ED] hover:bg-[#d8ecdf] text-[#012D1D] text-xs font-bold transition-colors flex items-center gap-1 border border-[#c4e3cf]"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Buy Again</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
                 })}
               </div>
             </div>
+
+            {/* Separate Review Management Card (Delivered Orders) */}
+            {isDelivered && (
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
+                <div className="flex items-center justify-between pb-4 border-b border-gray-100">
+                  <div className="flex items-center gap-2">
+                    <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-600">
+                      Ratings &amp; Reviews ({orderReviews.length}/{order.items?.length || 0} Reviewed)
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-gray-100">
+                  {order.items?.map((item) => {
+                    const itemProdId = String(item.productId || item.product || item.id || '');
+                    const existingReview = orderReviews.find((r) => String(r.productId) === itemProdId);
+
+                    return (
+                      <div key={`rev-card-${item.id}`} className="py-4 first:pt-4 last:pb-0 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={item.image}
+                              alt={item.name}
+                              onError={(e) => { e.target.src = '/images/prod-tractor.png'; }}
+                              className="w-12 h-12 rounded-xl object-contain bg-gray-50 border border-gray-100 p-1 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-gray-900 truncate">{item.name}</p>
+                              <p className="text-xs text-gray-500">Sold by {item.dealerName}</p>
+                            </div>
+                          </div>
+
+                          {existingReview ? (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReviewError('');
+                                  setReviewTarget({ item, existingReview });
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSubmittingReview}
+                                onClick={() => handleDeleteReview(existingReview.id)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReviewError('');
+                                setReviewTarget({ item, existingReview: null });
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1B4332] hover:bg-[#012D1D] text-white text-xs font-bold cursor-pointer shrink-0 w-fit"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                              <span>Rate &amp; Review</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {existingReview ? (
+                          <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-1">
+                                {[...Array(5)].map((_, i) => (
+                                  <Star
+                                    key={i}
+                                    className={`w-3.5 h-3.5 ${
+                                      i < existingReview.rating
+                                        ? 'fill-amber-400 text-amber-400'
+                                        : 'fill-gray-200 text-gray-300'
+                                    }`}
+                                  />
+                                ))}
+                                <span className="ml-1.5 text-xs font-bold text-gray-800">
+                                  {existingReview.rating} / 5
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-3 text-[11px] text-gray-500">
+                                <span className="inline-flex items-center gap-1">
+                                  <ThumbsUp className="w-3 h-3" /> {existingReview.likesCount || 0}
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <MessageSquare className="w-3 h-3" /> {existingReview.replies?.length || 0}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="text-xs text-gray-700 leading-relaxed">{existingReview.comment}</p>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-gray-500">
+                            Share your star rating and feedback for this delivered item.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Column: Address, Payment & Total Breakdown */}
@@ -600,13 +977,22 @@ export default function OrderDetailsPage() {
                 onChange={(e) => setCancelReason(e.target.value)}
                 className="w-full p-2.5 text-xs rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#1B4332]"
               >
-                <option value="Change in farming requirement">Change in farming requirement</option>
-                <option value="Found a better price elsewhere">Found a better price elsewhere</option>
                 <option value="Ordered by mistake / duplicate order">Ordered by mistake / duplicate order</option>
+                <option value="Found a better price elsewhere">Found a better price elsewhere</option>
                 <option value="Incorrect shipping address selected">Incorrect shipping address selected</option>
                 <option value="Delivery time is too long">Delivery time is too long</option>
+                <option value="Change in requirement">Change in requirement</option>
                 <option value="Other">Other</option>
               </select>
+              {cancelReason === 'Other' && (
+                <textarea
+                  rows={2}
+                  value={customCancelReason}
+                  onChange={(e) => setCustomCancelReason(e.target.value)}
+                  placeholder="Please specify your reason for cancelling..."
+                  className="mt-2.5 w-full p-2.5 text-xs rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#1B4332]"
+                />
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">
@@ -629,6 +1015,28 @@ export default function OrderDetailsPage() {
         </div>
       )}
 
+      {returnTarget && (
+        <OrderReturnModal
+          target={returnTarget}
+          onClose={() => setReturnTarget(null)}
+          onSubmit={handleConfirmReturn}
+          isSubmitting={isReturning}
+          error={returnError}
+        />
+      )}
+
+      {reviewTarget && (
+        <OrderReviewModal
+          isOpen={Boolean(reviewTarget)}
+          item={reviewTarget.item}
+          existingReview={reviewTarget.existingReview}
+          isSubmitting={isSubmittingReview}
+          error={reviewError}
+          onClose={() => setReviewTarget(null)}
+          onSubmit={handleSaveReview}
+          onDelete={handleDeleteReview}
+        />
+      )}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import {
   X
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
+import DealerPageHeader from '../../components/dealer/DealerPageHeader';
 import { getDealerStoreSettings, saveDealerStoreSettings, syncDealerDataFromApi } from '../../services/dealerService';
 import { getActiveDealerId } from '../../utils/auth';
 import { authApi, dealerApi } from '../../services/apiClient';
@@ -95,6 +96,26 @@ export default function DealerStoreSettings() {
       showToast(err.message || 'Failed to update warehouse location', 'error');
     } finally {
       setIsSavingWarehouse(false);
+    }
+  };
+
+  const handleToggleAcceptingOrders = async () => {
+    const currentId = getActiveDealerId();
+    const prevSettings = settings;
+    const nextOpen = !(settings.storeOpen !== false && settings.isOpen !== false);
+    const updated = { ...settings, storeOpen: nextOpen, isOpen: nextOpen };
+    setSettings(updated);
+    try {
+      await saveDealerStoreSettings(updated, currentId);
+      showToast(
+        nextOpen
+          ? 'Store is now Open and accepting orders.'
+          : 'Store paused. Order processing is disabled until turned back on.',
+        'success'
+      );
+    } catch (err) {
+      setSettings(prevSettings);
+      showToast(err.message || 'Failed to update Accepting Orders status', 'error');
     }
   };
 
@@ -183,7 +204,7 @@ export default function DealerStoreSettings() {
 
   return (
     <DealerLayout>
-      <div className="max-w-5xl mx-auto flex flex-col gap-6">
+      <div className="flex flex-col w-full gap-6 max-w-7xl">
         {/* Toast Alert */}
         {toastMessage && (
           <div className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs sm:text-sm font-semibold animate-fade-in border ${
@@ -200,35 +221,10 @@ export default function DealerStoreSettings() {
           </div>
         )}
 
-        {/* Header Bar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#717973]">
-              <Link to="/dealer/dashboard" className="hover:text-[#012D1D] transition-colors">Home</Link>
-              <ChevronRight className="w-3.5 h-3.5" />
-              <span className="text-[#151D18] font-bold">Store Settings</span>
-            </div>
-            <div className="flex items-center gap-3 mt-0.5">
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#012D1D] tracking-tight">
-                Store Settings
-              </h1>
-              {isVerifiedDealer ? (
-                <span className="px-3 py-1 rounded-full bg-[#AEEECB] text-[#0E5138] text-xs font-bold flex items-center gap-1.5 shadow-2xs">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Verified B2B Dealer
-                </span>
-              ) : (
-                <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold flex items-center gap-1.5 border border-amber-300 shadow-2xs">
-                  <Clock className="w-3.5 h-3.5 text-amber-700" />
-                  KYC Verification Pending
-                </span>
-              )}
-            </div>
-            <p className="text-xs sm:text-sm text-[#414844]">
-              Manage your store brand, dispatch warehouse location, operating hours, and portal login security.
-            </p>
-          </div>
-        </div>
+        <DealerPageHeader
+          title="Store Settings"
+          subtitle="Manage your store brand, dispatch warehouse location, operating hours, and portal login security."
+        />
 
         {/* Pending KYC Informational Banner (Shown if not yet verified by Admin) */}
         {!isVerifiedDealer && (
@@ -438,15 +434,15 @@ export default function DealerStoreSettings() {
                 <span className="text-xs font-semibold text-[#414844]">Accepting Orders:</span>
                 <button
                   type="button"
-                  onClick={() => handleChange('storeOpen', !settings.storeOpen)}
+                  onClick={handleToggleAcceptingOrders}
                   className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${
-                    settings.storeOpen ? 'bg-[#012D1D]' : 'bg-neutral-300'
+                    settings.storeOpen !== false && settings.isOpen !== false ? 'bg-[#012D1D]' : 'bg-neutral-300'
                   }`}
                   title="Toggle accepting orders"
                 >
                   <span
                     className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                      settings.storeOpen ? 'left-6.5' : 'left-0.5'
+                      settings.storeOpen !== false && settings.isOpen !== false ? 'left-6.5' : 'left-0.5'
                     }`}
                   ></span>
                 </button>

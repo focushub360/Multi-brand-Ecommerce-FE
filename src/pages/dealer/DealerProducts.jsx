@@ -1,20 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   Plus, 
   Search, 
-  Filter, 
   RotateCcw, 
   Edit3, 
   Trash2, 
   Download, 
   CheckCircle2, 
   AlertCircle,
-  ChevronLeft,
-  ChevronRight
+  Eye
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
-import { getDealerProducts, deleteDealerProduct, updateDealerProduct, syncDealerDataFromApi } from '../../services/dealerService';
+import DealerPageHeader from '../../components/dealer/DealerPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
+import ProductInspectReviewsModal from '../../components/shared/ProductInspectReviewsModal';
+import { getDealerProducts, deleteDealerProduct, updateDealerProduct, syncDealerDataFromApi, isDealerKycVerified } from '../../services/dealerService';
 import { getActiveDealerId } from '../../utils/auth';
 
 export default function DealerProducts() {
@@ -23,13 +24,18 @@ export default function DealerProducts() {
   const urlSearch = searchParams.get('search') || '';
 
   const [products, setProducts] = useState([]);
+  const [isKycVerified, setIsKycVerified] = useState(() => isDealerKycVerified(getActiveDealerId()));
   const [searchTerm, setSearchTerm] = useState(urlSearch);
   const [selectedStatus, setSelectedStatus] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [toastMessage, setToastMessage] = useState('');
+  const [inspectProduct, setInspectProduct] = useState(null);
 
   const loadData = () => {
     const activeId = getActiveDealerId();
     setProducts(getDealerProducts(activeId));
+    setIsKycVerified(isDealerKycVerified(activeId));
   };
 
   useEffect(() => {
@@ -37,7 +43,7 @@ export default function DealerProducts() {
     window.scrollTo(0, 0);
     loadData();
     const activeId = getActiveDealerId();
-    syncDealerDataFromApi(activeId).then(() => {
+    syncDealerDataFromApi(activeId, true).then(() => {
       loadData();
     }).catch(() => {});
   }, []);
@@ -47,6 +53,10 @@ export default function DealerProducts() {
       setSearchTerm(urlSearch);
     }
   }, [urlSearch]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedStatus]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -113,42 +123,52 @@ export default function DealerProducts() {
 
   return (
     <DealerLayout>
-      <div className="flex flex-col w-full gap-6">
-        {/* Top Header & Actions */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold text-[#151D18] tracking-tight">
-                Products
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#AEEECB] text-[#0E5138] font-mono text-xs font-bold">
-                {products.length} Items
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-[#717973]">
-              Manage product listings, wholesale catalog pricing, and inventory availability across GROVE.
-            </p>
-          </div>
+      <div className="flex flex-col w-full gap-6 max-w-7xl">
+        <DealerPageHeader
+          title="Products"
+          subtitle="Manage product listings, wholesale catalog pricing, and inventory availability across GROVE."
+          actions={
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#0F1F18] text-xs font-semibold hover:bg-[#F6F8F6] transition-colors border border-[#DDE3DE] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#5A655E]" />
+                <span>Export CSV</span>
+              </button>
 
-          <div className="flex items-center gap-2.5 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#151D18] text-xs font-semibold hover:bg-[#EDF6ED] transition-colors border border-[#C1C8C2]/50 shadow-2xs cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-[#717973]" />
-              <span>Export CSV</span>
-            </button>
-
-            <Link
-              to="/dealer/products/add"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-bold hover:bg-[#012D1D] transition-all shadow-sm active:scale-95"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Add Product</span>
-            </Link>
+              {isKycVerified ? (
+                <Link
+                  to="/dealer/products/add"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0A3325] text-white text-xs font-semibold hover:bg-[#07261B] transition-all active:scale-95"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Add Product</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                title="Complete KYC verification to add products"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332]/40 text-white/80 text-xs font-bold cursor-not-allowed opacity-60"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Add Product</span>
+              </button>
+            )}
           </div>
-        </div>
+          }
+        />
+
+        {!isKycVerified && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2.5 text-xs">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              <strong>KYC Verification Pending:</strong> Adding new products is disabled until your onboarding and KYC verification are approved by GROVE Admin.
+            </span>
+          </div>
+        )}
 
         {/* Filter and Search Bar */}
         <div className="p-3 bg-white rounded-2xl border border-[#C1C8C2]/40 shadow-2xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
@@ -208,8 +228,8 @@ export default function DealerProducts() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
-                {filteredProducts.length > 0 ? (
-                  filteredProducts.map((p) => (
+                {filteredProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize).length > 0 ? (
+                  filteredProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((p) => (
                     <tr key={p.id} className="hover:bg-[#EDF6ED]/60 transition-colors">
                       {/* Product Column */}
                       <td className="py-3.5 px-4">
@@ -287,6 +307,15 @@ export default function DealerProducts() {
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setInspectProduct(p)}
+                            className="p-1.5 text-neutral-500 hover:text-[#012D1D] hover:bg-[#EDF6ED] rounded-lg transition-colors cursor-pointer"
+                            title="Inspect Product & Reviews"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+
                           <Link
                             to={`/dealer/products/edit/${p._id || p.id}`}
                             className="p-1.5 text-[#2C694E] hover:bg-[#EDF6ED] rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-semibold"
@@ -321,33 +350,16 @@ export default function DealerProducts() {
             </table>
           </div>
 
-          {/* Table Footer */}
-          <div className="p-4 bg-[#EDF6ED]/40 border-t border-[#C1C8C2]/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#717973]">
-            <span>
-              Showing <strong className="text-[#151D18]">{filteredProducts.length}</strong> of{' '}
-              <strong className="text-[#151D18]">{products.length}</strong> products
-            </span>
-
-            <div className="flex items-center gap-1">
-              <button 
-                type="button" 
-                disabled 
-                className="w-7 h-7 rounded-lg bg-white border border-[#C1C8C2]/40 text-neutral-400 flex items-center justify-center disabled:opacity-40"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button type="button" className="w-7 h-7 rounded-lg bg-[#012D1D] text-white font-bold flex items-center justify-center text-xs">
-                1
-              </button>
-              <button 
-                type="button" 
-                disabled 
-                className="w-7 h-7 rounded-lg bg-white border border-[#C1C8C2]/40 text-neutral-400 flex items-center justify-center disabled:opacity-40"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+          <AdminPagination
+            currentPage={currentPage}
+            totalItems={filteredProducts.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            }}
+          />
         </div>
 
         {/* Toast Notification */}
@@ -357,6 +369,13 @@ export default function DealerProducts() {
             <span>{toastMessage}</span>
           </div>
         )}
+
+        <ProductInspectReviewsModal
+          isOpen={Boolean(inspectProduct)}
+          product={inspectProduct}
+          mode="dealer"
+          onClose={() => setInspectProduct(null)}
+        />
       </div>
     </DealerLayout>
   );

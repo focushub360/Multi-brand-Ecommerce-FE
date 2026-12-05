@@ -1,18 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { 
-  Search, 
-  Bell, 
-  Menu, 
-  ChevronDown, 
-  Store, 
-  LogOut, 
+import {
+  Search,
+  Bell,
+  Menu,
+  ChevronDown,
+  Store,
+  LogOut,
   ExternalLink,
   ShieldCheck,
-  Clock
+  Clock,
+  Check
 } from 'lucide-react';
 import { getStoredDealer, clearStoredDealer, getActiveDealerId } from '../../utils/auth';
-import { getDealerById, getDealerNotifications } from '../../services/dealerService';
+import {
+  getDealerById,
+  getDealerNotifications,
+  fetchInAppDealerNotifications,
+  markDealerInAppNotificationAsRead,
+  markAllDealerNotificationsAsRead
+} from '../../services/dealerService';
 
 export default function DealerHeader({ onToggleMobile }) {
   const navigate = useNavigate();
@@ -23,8 +30,69 @@ export default function DealerHeader({ onToggleMobile }) {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState(() => getDealerNotifications(activeDealerId));
+  const notifRef = useRef(null);
 
-  const notifications = getDealerNotifications(activeDealerId);
+  useEffect(() => {
+    let mounted = true;
+    const refreshLocal = () => {
+      if (mounted) setNotifications(getDealerNotifications(activeDealerId));
+    };
+    const syncRemote = () => {
+      fetchInAppDealerNotifications(activeDealerId)
+        .then(refreshLocal)
+        .catch(refreshLocal);
+    };
+
+    refreshLocal();
+    syncRemote();
+    const interval = setInterval(syncRemote, 30000);
+    window.addEventListener('grove:dealer-notifs-updated', refreshLocal);
+
+    const handleClickOutside = (event) => {
+      if (notifRef.current && !notifRef.current.contains(event.target)) {
+        setNotificationsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+      window.removeEventListener('grove:dealer-notifs-updated', refreshLocal);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [activeDealerId]);
+
+  const unreadNotifications = useMemo(
+    () => notifications.filter((n) => !n.isRead),
+    [notifications]
+  );
+  const latestUnread = useMemo(
+    () => unreadNotifications.slice(0, 5),
+    [unreadNotifications]
+  );
+  const unreadCount = unreadNotifications.length;
+
+  const handleMarkSingleRead = async (e, notif) => {
+    e.stopPropagation();
+    await markDealerInAppNotificationAsRead(notif.id, activeDealerId, notif.isBackendInApp);
+    setNotifications(getDealerNotifications(activeDealerId));
+  };
+
+  const handleNotificationClick = async (notif) => {
+    await markDealerInAppNotificationAsRead(notif.id, activeDealerId, notif.isBackendInApp);
+    setNotifications(getDealerNotifications(activeDealerId));
+    setNotificationsOpen(false);
+    if (notif.actionUrl) {
+      navigate(notif.actionUrl);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    await markAllDealerNotificationsAsRead(activeDealerId);
+    setNotifications(getDealerNotifications(activeDealerId));
+  };
 
   const dealerName = user?.name || dealerProfile?.name || 'GROVE Dealer';
   const dealerEmail = user?.email || dealerProfile?.email || '';
@@ -93,8 +161,8 @@ export default function DealerHeader({ onToggleMobile }) {
           <ExternalLink className="w-3 h-3 text-[#2C694E]/70" />
         </Link>
 
-        {/* Notification Bell with Dynamic Dealer Notifications */}
-        <div className="relative">
+        {/* Notification Bell with Latest 5 Unread Dealer Notifications */}
+        <div className="relative" ref={notifRef}>
           <button
             type="button"
             onClick={() => setNotificationsOpen((prev) => !prev)}
@@ -102,36 +170,78 @@ export default function DealerHeader({ onToggleMobile }) {
             className="relative p-2 text-[#414844] hover:text-[#151D18] hover:bg-[#EDF6ED] rounded-xl transition-colors border border-[#C1C8C2]/40 cursor-pointer"
           >
             <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
-            {notifications.length > 0 && (
+            {unreadCount > 0 && (
               <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#BA1A1A] text-white text-[10px] flex items-center justify-center font-bold ring-2 ring-white">
-                {notifications.length}
+                {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
           </button>
 
           {/* Notifications Dropdown */}
           {notificationsOpen && (
-            <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-[#C1C8C2]/60 p-4 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-              <div className="flex items-center justify-between pb-2 border-b border-neutral-100">
+            <div className="absolute right-0 mt-2 w-80 sm:w-88 bg-white rounded-2xl shadow-xl border border-[#C1C8C2]/60 p-4 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="flex items-center justify-between pb-2.5 border-b border-neutral-100">
                 <span className="font-bold text-xs text-[#081C15]">Notifications</span>
-                <span className="text-[10px] font-semibold text-[#2C694E] bg-[#EDF6ED] px-2 py-0.5 rounded-full">
-                  {notifications.length} New
-                </span>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      className="text-[10px] font-semibold text-[#0E5138] hover:underline cursor-pointer"
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                  <span className="text-[10px] font-semibold text-[#2C694E] bg-[#EDF6ED] px-2 py-0.5 rounded-full">
+                    {unreadCount} New
+                  </span>
+                </div>
               </div>
               <div className="divide-y divide-neutral-100 text-xs max-h-80 overflow-y-auto">
-                {notifications.length === 0 ? (
-                  <p className="py-4 text-center text-[#717973]">No notifications right now.</p>
+                {latestUnread.length === 0 ? (
+                  <div className="py-6 text-center text-[#717973]">
+                    <Bell className="w-6 h-6 mx-auto text-neutral-300 mb-1.5 stroke-1" />
+                    <p className="font-semibold text-xs text-neutral-700">All caught up</p>
+                    <p className="text-[11px] text-neutral-400 mt-0.5">No unread notifications</p>
+                  </div>
                 ) : (
-                  notifications.map((n) => (
-                    <div key={n.id} className="py-2.5">
-                      <p className={`font-semibold ${n.type === 'warning' ? 'text-amber-700' : 'text-neutral-800'}`}>
-                        {n.title}
-                      </p>
-                      <p className="text-neutral-500 text-[11px] mt-0.5">{n.desc}</p>
+                  latestUnread.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => handleNotificationClick(n)}
+                      className="py-2.5 px-2 rounded-lg hover:bg-[#EDF6ED]/60 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className={`font-semibold leading-snug ${n.type === 'warning' ? 'text-amber-700' : 'text-neutral-800'}`}>
+                          {n.title}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={(e) => handleMarkSingleRead(e, n)}
+                          title="Mark as read"
+                          aria-label="Mark as read"
+                          className="p-1 rounded-md text-[#5A655E] hover:text-[#0A3325] hover:bg-[#DDE8DF] transition-colors cursor-pointer shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <p className="text-neutral-500 text-[11px] mt-0.5 line-clamp-2">{n.desc}</p>
                       <span className="text-[10px] text-neutral-400 mt-1 block">{n.time}</span>
                     </div>
                   ))
                 )}
+              </div>
+              <div className="pt-2.5 border-t border-neutral-100 flex items-center justify-between text-xs">
+                <span className="text-[11px] text-[#717973]">
+                  {unreadCount > 5 ? `Showing latest 5 of ${unreadCount} unread` : `${unreadCount} unread`}
+                </span>
+                <Link
+                  to="/dealer/notifications"
+                  onClick={() => setNotificationsOpen(false)}
+                  className="text-xs font-semibold text-[#0A3325] hover:underline"
+                >
+                  View All Notifications
+                </Link>
               </div>
             </div>
           )}

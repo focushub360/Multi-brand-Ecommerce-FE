@@ -24,7 +24,7 @@ export default function ProtectedRoute({ allowedRole, children }) {
         />
       );
     }
-    if (dealer.mustChangePassword) {
+    if (dealer.mustChangePassword || (dealer.status === 'PENDING_KYC' && !dealer.onboardingConfirmed)) {
       return <Navigate to="/reset-password" replace />;
     }
     return children;

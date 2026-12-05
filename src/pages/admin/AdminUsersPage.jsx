@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   fetchAdminUsers,
   fetchAdminUserStats,
@@ -18,8 +20,17 @@ export default function AdminUsersPage() {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 1 });
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchParams.get('search') || '');
+
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q !== null) {
+      setSearchQuery(q);
+      setDebouncedSearch(q);
+    }
+  }, [searchParams]);
   const [typeFilter, setTypeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
 
@@ -338,25 +349,12 @@ export default function AdminUsersPage() {
         </div>
 
         {/* Pagination */}
-        <div className="flex items-center justify-between px-4 py-3 text-xs border-t border-[#C1C8C2]/40">
-          <span>Page {pagination.page} of {pagination.pages || 1}</span>
-          <div className="flex gap-2">
-            <button
-              disabled={page <= 1 || loading}
-              onClick={() => setPage((p) => p - 1)}
-              className="px-3 py-1.5 rounded-lg border disabled:opacity-40"
-            >
-              Prev
-            </button>
-            <button
-              disabled={page >= (pagination.pages || 1) || loading}
-              onClick={() => setPage((p) => p + 1)}
-              className="px-3 py-1.5 rounded-lg border disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        <AdminPagination
+          currentPage={pagination.page || page}
+          totalItems={pagination.total ?? filteredCustomers.length}
+          pageSize={pagination.limit || 10}
+          onPageChange={(nextPage) => setPage(nextPage)}
+        />
       </div>
 
       {/* Detail Drawer */}

@@ -14,19 +14,22 @@ import {
 } from 'lucide-react';
 import { authApi } from '../services/apiClient.js';
 import CategoryShowcase from '../components/auth/CategoryShowcase';
+import { loadFormDraft, saveFormDraft, clearFormDraft } from '../utils/formDraft';
 
 const CURRENT_YEAR = new Date().getFullYear();
+const SIGNUP_DRAFT_KEY = 'grove_signup_draft';
+const INITIAL_SIGNUP_FORM = {
+  fullName: '',
+  email: '',
+  mobileNumber: '',
+  password: '',
+  confirmPassword: '',
+  agreedToTerms: false,
+};
 
 export default function SignupPage() {
 
-  const [formData, setFormData] = useState({
-    fullName: '',
-    email: '',
-    mobileNumber: '',
-    password: '',
-    confirmPassword: '',
-    agreedToTerms: false,
-  });
+  const [formData, setFormData] = useState(() => loadFormDraft(SIGNUP_DRAFT_KEY, INITIAL_SIGNUP_FORM));
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -38,6 +41,12 @@ export default function SignupPage() {
     document.title = 'Create Account | GROVE Marketplace';
     window.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => {
+    if (!signupSuccess) {
+      saveFormDraft(SIGNUP_DRAFT_KEY, formData, ['password', 'confirmPassword']);
+    }
+  }, [formData, signupSuccess]);
 
   // Dynamic Password Security Rules calculation
   const pwd = formData.password;
@@ -133,6 +142,7 @@ export default function SignupPage() {
         phone: formData.mobileNumber.trim()
       });
 
+      clearFormDraft(SIGNUP_DRAFT_KEY);
       setIsSubmitting(false);
       setSignupSuccess(true);
     } catch (apiErr) {
@@ -158,14 +168,18 @@ export default function SignupPage() {
           GROVE
         </Link>
 
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-neutral-600 hover:text-[#1B4332] transition-colors"
+        <button
+          type="button"
+          onClick={() => {
+            if (window.history.state?.idx > 0) navigate(-1);
+            else navigate('/');
+          }}
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-neutral-600 hover:text-[#1B4332] transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span className="hidden min-[380px]:inline">Back to Marketplace</span>
+          <span className="hidden min-[380px]:inline">Back</span>
           <span className="min-[380px]:hidden">Back</span>
-        </Link>
+        </button>
       </div>
 
       {/* Main Authentication Grid */}
@@ -222,15 +236,9 @@ export default function SignupPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          clearFormDraft(SIGNUP_DRAFT_KEY);
                           setSignupSuccess(false);
-                          setFormData({
-                            fullName: '',
-                            email: '',
-                            mobileNumber: '',
-                            password: '',
-                            confirmPassword: '',
-                            agreedToTerms: false,
-                          });
+                          setFormData({ ...INITIAL_SIGNUP_FORM });
                         }}
                         className="w-full sm:w-auto py-3 px-5 rounded-[14px] bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-semibold text-xs transition-colors cursor-pointer text-center"
                       >
@@ -490,13 +498,23 @@ export default function SignupPage() {
                         />
                         <span className="text-xs text-neutral-600 leading-snug">
                           I agree to GROVE&apos;s{' '}
-                          <a href="#terms" className="text-[#012D1D] font-bold underline hover:opacity-85">
+                          <Link
+                            to="/terms-and-conditions?from=/signup"
+                            state={{ from: '/signup' }}
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-[#012D1D] font-bold underline hover:opacity-85"
+                          >
                             Terms &amp; Conditions
-                          </a>{' '}
+                          </Link>{' '}
                           and{' '}
-                          <a href="#privacy" className="text-[#012D1D] font-bold underline hover:opacity-85">
+                          <Link
+                            to="/privacy-policy?from=/signup"
+                            state={{ from: '/signup' }}
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-[#012D1D] font-bold underline hover:opacity-85"
+                          >
                             Privacy Policy
-                          </a>.
+                          </Link>.
                         </span>
                       </label>
                       {errors.agreedToTerms && (

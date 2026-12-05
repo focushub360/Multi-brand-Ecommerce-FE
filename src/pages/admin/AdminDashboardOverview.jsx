@@ -185,42 +185,6 @@ export default function AdminDashboardOverview() {
       <AdminPageHeader
         title="Platform Overview"
         subtitle="Central governance, platform gross merchandising value, dealer fulfillment SLAs, and active catalog monitoring."
-        badge="Live Telemetry"
-        actions={
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => {
-                syncAdminDataFromApi().then(() => {
-                  setSyncKey((k) => k + 1);
-                }).catch(() => {});
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#C1C8C2]/70 text-xs font-bold text-[#151D18] hover:bg-[#F3FCF3] hover:border-[#2C694E] transition-all shadow-2xs cursor-pointer"
-              title="Sync live records from MongoDB database"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-[#2C694E]" />
-              <span>Sync Live DB</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportReport}
-              disabled={isExporting}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#C1C8C2]/70 text-xs font-bold text-[#151D18] hover:bg-[#F3FCF3] hover:border-[#2C694E] transition-all shadow-2xs cursor-pointer"
-            >
-              <Download className={`w-3.5 h-3.5 ${isExporting ? 'animate-bounce text-[#2C694E]' : 'text-[#717973]'}`} />
-              <span>{isExporting ? 'Generating CSV...' : 'Export Platform Report'}</span>
-            </button>
-
-            <Link
-              to="/admin/dealers"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold transition-all shadow-xs"
-            >
-              <Store className="w-3.5 h-3.5 text-[#AEEECB]" />
-              <span>Approve Dealers</span>
-            </Link>
-          </div>
-        }
       />
 
       {/* Export notification toast */}

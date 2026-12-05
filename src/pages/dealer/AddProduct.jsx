@@ -15,8 +15,10 @@ import {
   Lock
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
-import { addDealerProduct, getDealerStoreSettings } from '../../services/dealerService';
+import { addDealerProduct, getDealerStoreSettings, isDealerKycVerified } from '../../services/dealerService';
 import { getActiveDealerId, getStoredDealer } from '../../utils/auth';
+import { RETURNABLE_TYPE_OPTIONS, RETURN_WINDOW_OPTIONS, GENERAL_RETURN_REASONS, DAMAGE_ONLY_RETURN_REASONS } from '../../utils/returnPolicy';
+import { fetchLiveSubcategoriesForKey } from '../../utils/categoryRouting';
 
 const SUBCATEGORIES_BY_CATEGORY = {
   'Agriculture & Farming': [
@@ -44,10 +46,11 @@ const SUBCATEGORIES_BY_CATEGORY = {
     'Spares & Accessories'
   ],
   'Groceries': [
-    'Organic Staples & Grains',
-    'Cold Pressed Oils',
-    'Farm Fresh Pulses',
-    'Spices & Seasonings'
+    'Fresh Produce & Vegetables',
+    'Grains, Pulses & Rice',
+    'Cold-Pressed Oils & Ghee',
+    'Spices & Condiments',
+    'Dairy & Pantry Staples'
   ]
 };
 
@@ -56,6 +59,7 @@ export default function AddProduct() {
   const activeId = getActiveDealerId();
   const dealerSettings = getDealerStoreSettings(activeId);
   const storedDealer = getStoredDealer();
+  const isKycVerified = isDealerKycVerified(activeId);
 
   // Determine authorized category
   const authorizedCategory = 
@@ -65,7 +69,31 @@ export default function AddProduct() {
     dealerSettings?.primaryCategory ||
     (storedDealer?.email?.includes('hub') ? 'Electronics & Gadgets' : 'Agriculture & Farming');
 
-  const availableSubcategories = SUBCATEGORIES_BY_CATEGORY[authorizedCategory] || SUBCATEGORIES_BY_CATEGORY['Agriculture & Farming'];
+  const fallbackSubcategories =
+    SUBCATEGORIES_BY_CATEGORY[authorizedCategory] || SUBCATEGORIES_BY_CATEGORY['Agriculture & Farming'];
+  const [availableSubcategories, setAvailableSubcategories] = useState(fallbackSubcategories);
+
+  useEffect(() => {
+    let mounted = true;
+    fetchLiveSubcategoriesForKey(authorizedCategory)
+      .then(({ category, subcategories }) => {
+        if (!mounted) return;
+        if (subcategories.length > 0) {
+          setAvailableSubcategories(subcategories);
+          setFormData((prev) => ({
+            ...prev,
+            category: category?.name || prev.category,
+            subcategory: subcategories.includes(prev.subcategory) ? prev.subcategory : subcategories[0]
+          }));
+        } else if (category?.name) {
+          setFormData((prev) => ({ ...prev, category: category.name }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [authorizedCategory]);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -82,6 +110,10 @@ export default function AddProduct() {
     material: '',
     pipeSize: '',
     flowRate: '',
+    returnType: 'RETURN_AND_REFUND',
+    allowedReturnTypes: ['RETURN_AND_REFUND'],
+    allowedReturnReasons: DAMAGE_ONLY_RETURN_REASONS,
+    returnWindowDays: 7,
     images: []
   });
 
@@ -115,6 +147,10 @@ export default function AddProduct() {
         material: 'Weatherproof Anodized Stainless Steel & UV-Stabilized ABS',
         pipeSize: '300 mm Probe Depth',
         flowRate: 'RS485 Modbus RTU / 4G GSM',
+        returnType: 'DAMAGED_ONLY',
+        allowedReturnTypes: ['DAMAGED_ONLY', 'REPLACEMENT_ONLY'],
+        allowedReturnReasons: DAMAGE_ONLY_RETURN_REASONS,
+        returnWindowDays: 7,
         images: ['https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=500&q=80']
       };
     } else if (isAuto) {
@@ -133,6 +169,10 @@ export default function AddProduct() {
         material: 'Sintered Ceramic & Forged Manganese Alloy',
         pipeSize: '280 mm Diameter, 10 Splines',
         flowRate: 'Max Torque 750 Nm',
+        returnType: 'REPLACEMENT_ONLY',
+        allowedReturnTypes: ['REPLACEMENT_ONLY'],
+        allowedReturnReasons: DAMAGE_ONLY_RETURN_REASONS,
+        returnWindowDays: 7,
         images: ['https://images.unsplash.com/photo-1486006920555-c77dce18193b?auto=format&fit=crop&w=500&q=80']
       };
     } else {
@@ -151,6 +191,10 @@ export default function AddProduct() {
         material: '100% Virgin LLDPE Polymer',
         pipeSize: '16 mm Outer Diameter',
         flowRate: '2.0 LPH per Emitter (0.8 - 3.5 Bar)',
+        returnType: 'RETURN_AND_REFUND',
+        allowedReturnTypes: ['RETURN_AND_REFUND', 'REPLACEMENT_ONLY'],
+        allowedReturnReasons: GENERAL_RETURN_REASONS,
+        returnWindowDays: 7,
         images: ['/images/prod-drip.png']
       };
     }
@@ -311,6 +355,12 @@ export default function AddProduct() {
         pipeSize: formData.pipeSize || 'Standard Specification',
         flowRate: formData.flowRate || 'Standard Rating'
       },
+      returnPolicy: {
+        returnType: (formData.allowedReturnTypes?.includes('NO_RETURN') ? 'NO_RETURN' : formData.allowedReturnTypes?.[0]) || formData.returnType || 'RETURN_AND_REFUND',
+        allowedReturnTypes: formData.allowedReturnTypes?.length ? formData.allowedReturnTypes : [formData.returnType || 'RETURN_AND_REFUND'],
+        allowedReturnReasons: formData.allowedReturnTypes?.includes('NO_RETURN') ? [] : (formData.allowedReturnReasons || []),
+        returnWindowDays: formData.allowedReturnTypes?.includes('NO_RETURN') ? 0 : Number(formData.returnWindowDays || 7)
+      },
       image: formData.images[0] || defaultImg,
       images: formData.images.length > 0 ? formData.images : [defaultImg]
     };
@@ -372,9 +422,9 @@ export default function AddProduct() {
 
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !isKycVerified}
               onClick={() => handleSave('draft')}
-              className="h-10 px-4 rounded-xl bg-white text-[#151D18] font-bold text-xs border border-[#C1C8C2]/60 shadow-2xs hover:bg-[#EDF6ED] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="h-10 px-4 rounded-xl bg-white text-[#151D18] font-bold text-xs border border-[#C1C8C2]/60 shadow-2xs hover:bg-[#EDF6ED] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Bookmark className="w-3.5 h-3.5 text-[#717973]" />
               <span>Save Draft</span>
@@ -382,15 +432,32 @@ export default function AddProduct() {
 
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !isKycVerified}
               onClick={() => handleSave('active')}
-              className="h-10 px-5 rounded-xl bg-[#1B4332] text-white font-bold text-xs shadow-sm hover:bg-[#012D1D] active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className="h-10 px-5 rounded-xl bg-[#1B4332] text-white font-bold text-xs shadow-sm hover:bg-[#012D1D] active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4 stroke-[2.5]" />
               <span>Publish Product</span>
             </button>
           </div>
         </div>
+
+        {!isKycVerified && (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>KYC Verification Required:</strong> You cannot publish or save products until your KYC &amp; bank verification is approved by GROVE Admin.
+              </span>
+            </div>
+            <Link
+              to="/dealer/products"
+              className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-900 text-white font-bold hover:bg-amber-950 transition-colors"
+            >
+              Back to Products
+            </Link>
+          </div>
+        )}
 
         {/* 2-Column Shopify-inspired Grid Form */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -795,6 +862,125 @@ export default function AddProduct() {
                   {formData.status === 'active' ? 'Active (Live)' : 'Draft (Hidden)'}
                 </span>
               </div>
+            </div>
+
+            {/* Return & Replacement Policy card */}
+            <div className="bg-white border border-[#C1C8C2]/40 rounded-2xl p-5 shadow-2xs flex flex-col gap-3.5">
+              <div className="pb-2 border-b border-neutral-100">
+                <h3 className="text-xs font-bold text-[#151D18]">Return &amp; Replacement Policy</h3>
+                <p className="text-[11px] text-[#717973] mt-0.5">Select one or more return options for buyers</p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {RETURNABLE_TYPE_OPTIONS.map((opt) => {
+                  const selected = (formData.allowedReturnTypes || []).includes(opt.value);
+                  return (
+                    <label
+                      key={opt.value}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[#EDF6ED] border-[#2C694E]/40 text-[#012D1D]'
+                          : 'bg-neutral-50 border-neutral-200/70 text-neutral-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => {
+                          const current = (formData.allowedReturnTypes || []).filter((t) => t !== 'NO_RETURN');
+                          const next = selected
+                            ? current.filter((t) => t !== opt.value)
+                            : [...current, opt.value];
+                          const finalTypes = next.length > 0 ? next : ['NO_RETURN'];
+                          setFormData({
+                            ...formData,
+                            allowedReturnTypes: finalTypes,
+                            returnType: finalTypes[0],
+                            returnWindowDays: finalTypes.includes('NO_RETURN') ? 0 : (formData.returnWindowDays || 7)
+                          });
+                        }}
+                        className="w-4 h-4 rounded border-neutral-300 text-[#1B4332] focus:ring-[#1B4332]"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
+
+                <label
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                    (formData.allowedReturnTypes || []).includes('NO_RETURN')
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-neutral-50 border-neutral-200/70 text-neutral-600'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={(formData.allowedReturnTypes || []).includes('NO_RETURN')}
+                    onChange={(e) => {
+                      const next = e.target.checked ? ['NO_RETURN'] : ['RETURN_AND_REFUND'];
+                      setFormData({
+                        ...formData,
+                        allowedReturnTypes: next,
+                        returnType: next[0],
+                        returnWindowDays: e.target.checked ? 0 : 7
+                      });
+                    }}
+                    className="w-4 h-4 rounded border-neutral-300 text-amber-700 focus:ring-amber-600"
+                  />
+                  <span>No Returns (Final Sale)</span>
+                </label>
+              </div>
+
+              {!(formData.allowedReturnTypes || []).includes('NO_RETURN') && (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-semibold text-[#717973]">Return Window (Days from Delivery)</label>
+                    <select
+                      value={formData.returnWindowDays}
+                      onChange={(e) => setFormData({ ...formData, returnWindowDays: Number(e.target.value) })}
+                      className="h-10 px-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-xs font-semibold text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E]"
+                    >
+                      {RETURN_WINDOW_OPTIONS.map((d) => (
+                        <option key={d} value={d}>{d} Days</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    <label className="text-[11px] font-semibold text-[#717973]">Allowed Return Reasons (Shown to Buyer)</label>
+                    <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-1">
+                      {GENERAL_RETURN_REASONS.map((reasonText) => {
+                        const checked = (formData.allowedReturnReasons || []).includes(reasonText);
+                        return (
+                          <label
+                            key={reasonText}
+                            className={`flex items-center gap-2 p-2 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                              checked
+                                ? 'bg-[#EDF6ED] border-[#2C694E]/40 text-[#012D1D]'
+                                : 'bg-neutral-50 border-neutral-200/70 text-neutral-600'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                const cur = formData.allowedReturnReasons || [];
+                                const next = checked
+                                  ? cur.filter((r) => r !== reasonText)
+                                  : [...cur, reasonText];
+                                if (next.length === 0) return;
+                                setFormData({ ...formData, allowedReturnReasons: next });
+                              }}
+                              className="w-3.5 h-3.5 rounded border-neutral-300 text-[#1B4332] focus:ring-[#1B4332]"
+                            />
+                            <span>{reasonText}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* b. Live Product Preview card */}

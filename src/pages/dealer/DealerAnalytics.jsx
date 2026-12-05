@@ -16,14 +16,24 @@ import {
   Package
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
-import { getDealerAnalytics, fetchDealerAnalytics, getDealerOrders } from '../../services/dealerService';
+import AdminPagination from '../../components/admin/AdminPagination';
+import {
+  getDealerAnalytics,
+  fetchDealerAnalytics,
+  getDealerOrders,
+  syncDealerDataFromApi
+} from '../../services/dealerService';
 import { getActiveDealerId } from '../../utils/auth';
+import { dealerApi } from '../../services/apiClient';
 
 export default function DealerAnalytics() {
   const [timeRange, setTimeRange] = useState('30D');
   const [activeChartTab, setActiveChartTab] = useState('revenue');
   const [analyticsData, setAnalyticsData] = useState(() => getDealerAnalytics(getActiveDealerId(), '30D'));
   const [isLoading, setIsLoading] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const [skuPage, setSkuPage] = useState(1);
+  const [skuPageSize, setSkuPageSize] = useState(10);
 
   useEffect(() => {
     document.title = 'Analytics & Insights | GROVE Dealer Portal';
@@ -49,17 +59,38 @@ export default function DealerAnalytics() {
         if (isMounted) setIsLoading(false);
       });
 
+    dealerApi.getProfile()
+      .then((res) => {
+        if (!isMounted) return;
+        const profile = res?.dealer || res?.data || res;
+        if (profile?.lastAnalyticsSyncedAt) {
+          setLastSyncedAt(new Date(profile.lastAnalyticsSyncedAt));
+        }
+      })
+      .catch(() => {});
+
     return () => { isMounted = false; };
   }, [timeRange]);
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     const activeId = getActiveDealerId();
     setIsLoading(true);
-    fetchDealerAnalytics(activeId, timeRange)
-      .then((live) => {
-        if (live) setAnalyticsData(live);
-      })
-      .finally(() => setIsLoading(false));
+    try {
+      await syncDealerDataFromApi(activeId, true);
+      const live = await fetchDealerAnalytics(activeId, timeRange);
+      if (live) {
+        setAnalyticsData(live);
+      } else {
+        setAnalyticsData(getDealerAnalytics(activeId, timeRange));
+      }
+      const syncRes = await dealerApi.recordSync('analytics');
+      const persisted = syncRes?.lastAnalyticsSyncedAt || syncRes?.data?.lastAnalyticsSyncedAt;
+      setLastSyncedAt(persisted ? new Date(persisted) : new Date());
+    } catch {
+      setLastSyncedAt(new Date());
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleExport = () => {
@@ -127,10 +158,10 @@ export default function DealerAnalytics() {
   const categoryBreakdown = analyticsData?.categoryBreakdown || [];
   const topProducts = analyticsData?.topProducts || [];
   const slaHealth = analyticsData?.slaHealth || {
-    compliance: '99.1%',
-    avgDispatchHours: '4.2 Hours',
-    repeatBuyers: '42.8%',
-    inventoryParity: '99.8% Sync'
+    compliance: '0%',
+    avgDispatchHours: '—',
+    repeatBuyers: '0%',
+    inventoryParity: '0 Products'
   };
 
   const maxRev = Math.max(...monthlyData.map(d => d.revenue || 0), 1);
@@ -138,39 +169,34 @@ export default function DealerAnalytics() {
 
   return (
     <DealerLayout>
-      <div className="flex flex-col w-full gap-6 max-w-7xl mx-auto">
+      <div className="flex flex-col w-full gap-6 max-w-7xl">
         {/* Header Bar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-3 border-b border-[#DDE3DE]">
           <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#717973]">
-              <Link to="/dealer/dashboard" className="hover:text-[#012D1D] transition-colors">Home</Link>
-              <ChevronRight className="w-3.5 h-3.5" />
-              <span className="text-[#151D18] font-bold">Analytics</span>
-            </div>
-            <div className="flex items-center gap-3 mt-0.5">
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#012D1D] tracking-tight">
-                Analytics & Insights
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#AEEECB] text-[#0E5138] font-mono text-xs font-bold">
-                B2B Metrics
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-[#414844]">
-              Deep dive into revenue trends, product velocity, regional demand, and fulfillment SLAs.
+            <h1 className="text-xl sm:text-2xl lg:text-[26px] font-semibold text-[#0F1F18] tracking-[-0.02em]">
+              Analytics
+            </h1>
+            <p className="text-xs sm:text-sm text-[#5A655E]">
+              Revenue trends, category velocity, and fulfillment SLAs.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0 self-start md:self-auto">
+          <div className="flex items-center gap-2.5 shrink-0 self-start md:self-auto flex-wrap">
+            {lastSyncedAt && (
+              <span className="text-[11px] font-medium text-[#5A655E] bg-white border border-[#DDE3DE] px-2.5 py-1.5 rounded-xl tabular-nums">
+                Last synced {lastSyncedAt.toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+              </span>
+            )}
             {/* Time range selector */}
-            <div className="bg-white border border-[#C1C8C2]/60 rounded-xl p-1 flex items-center shadow-2xs">
+            <div className="bg-white border border-[#DDE3DE] rounded-xl p-1 flex items-center">
               {['7D', '30D', '90D', '1Y'].map((range) => (
                 <button
                   key={range}
                   onClick={() => setTimeRange(range)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                     timeRange === range
-                      ? 'bg-[#012D1D] text-white shadow-2xs'
-                      : 'text-[#717973] hover:text-[#151D18]'
+                      ? 'bg-[#0A3325] text-white'
+                      : 'text-[#5A655E] hover:text-[#0F1F18]'
                   }`}
                   type="button"
                 >
@@ -182,11 +208,12 @@ export default function DealerAnalytics() {
             <button
               onClick={handleRefresh}
               disabled={isLoading}
-              title="Refresh live analytics from database"
-              className="h-10 w-10 rounded-xl border border-[#C1C8C2]/60 bg-white hover:bg-[#EDF6ED] text-[#012D1D] transition-colors flex items-center justify-center shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
+              title="Sync live analytics from database"
+              className="h-10 px-3.5 rounded-xl border border-[#DDE3DE] bg-white hover:bg-[#F6F8F6] text-[#0F1F18] text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50"
               type="button"
             >
-              <RefreshCw className={`w-4 h-4 text-[#717973] ${isLoading ? 'animate-spin text-[#2C694E]' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-[#0A3325]' : 'text-[#5A655E]'}`} />
+              <span>{isLoading ? 'Syncing...' : 'Live Sync'}</span>
             </button>
 
             <button
@@ -304,7 +331,7 @@ export default function DealerAnalytics() {
                 <span>
                   Top revenue category:{' '}
                   <strong className="text-[#151D18] font-semibold">
-                    {analyticsData?.fastestCategory?.name || categoryBreakdown[0]?.name || 'Commercial Supplies'}
+                    {analyticsData?.fastestCategory?.name || categoryBreakdown[0]?.name || 'No orders yet'}
                     {analyticsData?.fastestCategory?.share ? ` (${analyticsData.fastestCategory.share})` : ''}
                   </strong>
                 </span>
@@ -327,8 +354,12 @@ export default function DealerAnalytics() {
                   <span className="text-xs text-[#717973] uppercase tracking-wider block font-semibold">Dispatch Compliance</span>
                   <span className="text-xl sm:text-2xl font-bold text-[#012D1D]">{slaHealth.compliance}</span>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#AEEECB] text-[#0E5138] font-mono text-xs font-bold">
-                  Verified Tier
+                <span className={`px-2.5 py-1 rounded-full font-mono text-xs font-bold ${
+                  analyticsData?.isVerified
+                    ? 'bg-[#AEEECB] text-[#0E5138]'
+                    : 'bg-amber-100 text-amber-800'
+                }`}>
+                  {analyticsData?.isVerified ? 'Verified' : 'Pending KYC'}
                 </span>
               </div>
 
@@ -379,7 +410,7 @@ export default function DealerAnalytics() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#C1C8C2]/30">
-                {topProducts.map((p) => (
+                {topProducts.slice((skuPage - 1) * skuPageSize, skuPage * skuPageSize).map((p) => (
                   <tr key={p.sku} className="hover:bg-[#F3FCF3]/60">
                     <td className="py-3 px-3">
                       <div className="flex flex-col">
@@ -409,6 +440,17 @@ export default function DealerAnalytics() {
               </tbody>
             </table>
           </div>
+
+          <AdminPagination
+            currentPage={skuPage}
+            totalItems={topProducts.length}
+            pageSize={skuPageSize}
+            onPageChange={setSkuPage}
+            onPageSizeChange={(size) => {
+              setSkuPageSize(size);
+              setSkuPage(1);
+            }}
+          />
         </div>
       </div>
     </DealerLayout>

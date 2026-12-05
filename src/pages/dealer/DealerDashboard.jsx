@@ -1,19 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { 
-  ArrowUpRight, 
   ArrowRight, 
   Plus, 
   AlertTriangle, 
   Store, 
   CheckCircle2, 
-  TrendingUp, 
-  Package, 
-  Truck, 
   Clock, 
-  Filter,
-  Layers,
-  ChevronDown
+  Package
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
 import { getStoredDealer, getActiveDealerId } from '../../utils/auth';
@@ -22,308 +16,161 @@ import {
   getDealerStoreSettings, 
   saveDealerStoreSettings,
   syncDealerDataFromApi,
-  fetchDealerAnalytics
+  isDealerKycVerified
 } from '../../services/dealerService';
 
 export default function DealerDashboard() {
-  const navigate = useNavigate();
   const user = getStoredDealer();
 
-  const [activeRange, setActiveRange] = useState('30D');
   const [metrics, setMetrics] = useState(() => getDealerDashboardMetrics(getActiveDealerId(), '30D'));
   const [settings, setSettings] = useState(() => getDealerStoreSettings(getActiveDealerId()));
-  const [rangeDropdownOpen, setRangeDropdownOpen] = useState(false);
-  const rangeRef = useRef(null);
+  const [isKycVerified, setIsKycVerified] = useState(() => isDealerKycVerified(getActiveDealerId()));
 
-  const RANGE_OPTIONS = [
-    { id: '7D', label: '7D (Last 7 Days)' },
-    { id: '30D', label: '30D (Last 30 Days)' },
-    { id: '90D', label: '90D (Last 90 Days)' },
-    { id: '1Y', label: '1Y (Last 12 Months)' }
-  ];
-
-  const refreshData = (range = activeRange) => {
+  const refreshData = () => {
     const activeId = getActiveDealerId();
-    const updatedMetrics = getDealerDashboardMetrics(activeId, range);
+    const updatedMetrics = getDealerDashboardMetrics(activeId, '30D');
     setMetrics(updatedMetrics);
     setSettings(getDealerStoreSettings(activeId));
+    setIsKycVerified(isDealerKycVerified(activeId));
   };
 
   useEffect(() => {
-    document.title = 'Dealer Overview | GROVE B2B Portal';
+    document.title = 'Overview | GROVE Dealer Portal';
     window.scrollTo(0, 0);
-    refreshData(activeRange);
+    refreshData();
     const activeId = getActiveDealerId();
     syncDealerDataFromApi(activeId).then(() => {
-      refreshData(activeRange);
-    });
-  }, [activeRange]);
-
-  // Close range dropdown on outside click
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (rangeRef.current && !rangeRef.current.contains(event.target)) {
-        setRangeDropdownOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+      refreshData();
+    }).catch(() => {});
   }, []);
 
-  const handleSelectRange = (rangeId) => {
-    setActiveRange(rangeId);
-    setRangeDropdownOpen(false);
+  const handleToggleStore = async () => {
     const activeId = getActiveDealerId();
-    const fresh = getDealerDashboardMetrics(activeId, rangeId);
-    setMetrics(fresh);
-    fetchDealerAnalytics(activeId, rangeId).then(() => {
-      setMetrics(getDealerDashboardMetrics(activeId, rangeId));
-    }).catch(() => {});
-  };
-
-  const handleToggleStore = () => {
-    const activeId = getActiveDealerId();
-    const updated = { ...settings, storeOpen: !settings.storeOpen };
+    const prevSettings = settings;
+    const nextOpen = !(settings.storeOpen !== false && settings.isOpen !== false);
+    const updated = { ...settings, storeOpen: nextOpen, isOpen: nextOpen };
     setSettings(updated);
-    saveDealerStoreSettings(updated, activeId);
-    refreshData(activeRange);
+    try {
+      await saveDealerStoreSettings(updated, activeId);
+      refreshData();
+    } catch {
+      setSettings(prevSettings);
+    }
   };
 
-  const dealerName = metrics?.dealerName || user?.name || 'Apex Agri-Tech';
+  const dealerName = metrics?.dealerName || user?.businessName || user?.name || 'Dealer Store';
   const lowStockItems = metrics?.lowStockItems || [];
   const recentOrders = metrics?.recentOrders || [];
+  const returnRequests = metrics?.returnRequests || [];
+  const pendingCount = metrics?.pendingDispatchCount ?? 0;
 
   return (
     <DealerLayout>
-      <div className="flex flex-col w-full gap-6">
-        {/* Operational Action & Summary Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold text-[#151D18] tracking-tight">
-                Dealer Operations
-              </h1>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#AEEECB]/50 text-[#0E5138] text-[10px] font-mono font-bold tracking-wide">
-                LIVE FEED
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-[#717973]">
-              Real-time performance metrics and dispatch monitoring for {dealerName}.
+      <div className="flex flex-col w-full gap-6 max-w-7xl">
+        {/* Header Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#DDE3DE]">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-xl sm:text-2xl lg:text-[26px] font-semibold text-[#0F1F18] tracking-[-0.02em]">
+              Overview
+            </h1>
+            <p className="text-xs sm:text-sm text-[#5A655E]">
+              Daily operations and order fulfillment queue for <strong className="text-[#0F1F18] font-semibold">{dealerName}</strong>.
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="relative" ref={rangeRef}>
-              <button 
-                type="button"
-                onClick={() => setRangeDropdownOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white text-[#151D18] text-xs font-semibold hover:bg-[#EDF6ED] transition-colors border border-[#C1C8C2]/50 shadow-2xs cursor-pointer"
-                title="Select analytics range"
-              >
-                <Filter className="w-3.5 h-3.5 text-[#717973]" />
-                <span>Filter Range: <strong>{activeRange}</strong></span>
-                <ChevronDown className={`w-3.5 h-3.5 text-[#717973] transition-transform ${rangeDropdownOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              {rangeDropdownOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-48 bg-white border border-[#C1C8C2]/60 rounded-xl shadow-lg z-30 p-1 flex flex-col gap-0.5 animate-in fade-in">
-                  <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#717973] border-b border-[#C1C8C2]/30">
-                    Select Time Window
-                  </div>
-                  {RANGE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleSelectRange(opt.id)}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-between cursor-pointer ${
-                        activeRange === opt.id
-                          ? 'bg-[#012D1D] text-white font-bold'
-                          : 'text-[#151D18] hover:bg-[#EDF6ED]'
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      {activeRange === opt.id && <CheckCircle2 className="w-3.5 h-3.5 text-[#AEEECB]" />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
             <Link
-              to="/dealer/products/add"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-bold hover:bg-[#012D1D] transition-all shadow-sm active:scale-95"
+              to="/dealer/analytics"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-neutral-200 text-neutral-700 text-xs font-semibold hover:bg-neutral-50 transition-colors"
             >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Add Product</span>
+              <span>View Analytics</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
+
+            {isKycVerified ? (
+              <Link
+                to="/dealer/products/add"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F291E] text-white text-xs font-bold hover:bg-[#1B4332] transition-all shadow-xs active:scale-95"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Add Product</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                title="Complete KYC verification to add products"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-200 text-neutral-500 text-xs font-bold cursor-not-allowed"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Add Product</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* 4 Clean KPI Cards */}
+        {/* 4 Operational KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {/* Revenue */}
-          <div className="bg-white rounded-2xl p-5 flex flex-col justify-between shadow-2xs border border-[#C1C8C2]/40 relative overflow-hidden group hover:shadow-md transition-shadow">
-            <div className="flex items-start justify-between">
-              <span className="text-xs font-semibold text-[#717973]">Total Revenue</span>
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#AEEECB]/60 text-[#0E5138] font-mono text-[11px] font-bold">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                {metrics?.revenueGrowth || '+18.4%'}
-              </span>
+          <div className="bg-white rounded-2xl p-5 flex flex-col justify-between border border-neutral-200/80 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-neutral-500">Pending Dispatch</span>
+              <Clock className={`w-4 h-4 ${pendingCount > 0 ? 'text-amber-600' : 'text-neutral-400'}`} />
             </div>
-            <div className="mt-4 flex flex-col gap-0.5">
-              <div className="text-2xl font-extrabold text-[#151D18] tracking-tight">{metrics?.totalRevenueFormatted || '₹14,82,450'}</div>
-              <span className="text-[11px] text-[#717973]">{metrics?.lastMonthRevenueText || 'vs last mo (₹12.52L)'}</span>
+            <div className="mt-3 flex flex-col gap-0.5">
+              <div className="text-2xl font-extrabold text-[#0F291E] tracking-tight">{pendingCount}</div>
+              <span className={`text-[11px] font-medium ${pendingCount > 0 ? 'text-amber-700' : 'text-neutral-500'}`}>
+                {pendingCount > 0 ? 'Orders awaiting dispatch' : 'All caught up'}
+              </span>
             </div>
           </div>
 
-          {/* Total Orders */}
-          <div className="bg-white rounded-2xl p-5 flex flex-col justify-between shadow-2xs border border-[#C1C8C2]/40 relative overflow-hidden group hover:shadow-md transition-shadow">
-            <div className="flex items-start justify-between">
-              <span className="text-xs font-semibold text-[#717973]">Total Orders</span>
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#AEEECB]/60 text-[#0E5138] font-mono text-[11px] font-bold">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                {metrics?.ordersGrowth || '+12.1%'}
-              </span>
+          <div className="bg-white rounded-2xl p-5 flex flex-col justify-between border border-neutral-200/80 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-neutral-500">Active Listings</span>
+              <Package className="w-4 h-4 text-emerald-700" />
             </div>
-            <div className="mt-4 flex flex-col gap-0.5">
-              <div className="text-2xl font-extrabold text-[#151D18] tracking-tight">{metrics?.totalOrdersCount ?? 428}</div>
-              <span className="text-[11px] text-[#717973]">{metrics?.avgTicketSizeText || 'Avg ticket size: ₹3,463'}</span>
-            </div>
-          </div>
-
-          {/* Catalog Reach */}
-          <div className="bg-white rounded-2xl p-5 flex flex-col justify-between shadow-2xs border border-[#C1C8C2]/40 relative overflow-hidden group hover:shadow-md transition-shadow">
-            <div className="flex items-start justify-between">
-              <span className="text-xs font-semibold text-[#717973]">Catalog Reach</span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#EDF6ED] text-[#2C694E] font-mono text-[10px] font-bold">
-                Active Listings
-              </span>
-            </div>
-            <div className="mt-4 flex flex-col gap-0.5">
-              <div className="text-2xl font-extrabold text-[#151D18] tracking-tight">
+            <div className="mt-3 flex flex-col gap-0.5">
+              <div className="text-2xl font-extrabold text-[#0F291E] tracking-tight">
                 {metrics?.activeListingsCount ?? 0}
               </div>
-              <span className="text-[11px] text-[#2C694E] font-semibold">Active dealer listings</span>
+              <span className="text-[11px] text-neutral-500">Published catalog items</span>
             </div>
           </div>
 
-          {/* Pending Orders */}
-          <div className="bg-white rounded-2xl p-5 flex flex-col justify-between shadow-2xs border border-[#C1C8C2]/40 relative overflow-hidden group hover:shadow-md transition-shadow">
-            <div className="flex items-start justify-between">
-              <span className="text-xs font-semibold text-[#717973]">Pending Dispatch</span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-mono text-[10px] font-bold">
-                <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse" />
-                Action Required
-              </span>
+          <div className="bg-white rounded-2xl p-5 flex flex-col justify-between border border-neutral-200/80 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-neutral-500">Low Stock Alerts</span>
+              <AlertTriangle className={`w-4 h-4 ${lowStockItems.length > 0 ? 'text-red-500' : 'text-neutral-400'}`} />
             </div>
-            <div className="mt-4 flex flex-col gap-0.5">
-              <div className="text-2xl font-extrabold text-[#151D18] tracking-tight">{metrics?.pendingDispatchCount ?? 0}</div>
-              <span className="text-[11px] text-red-600 font-medium">Require immediate dispatch</span>
+            <div className="mt-3 flex flex-col gap-0.5">
+              <div className="text-2xl font-extrabold text-[#0F291E] tracking-tight">{lowStockItems.length}</div>
+              <span className="text-[11px] text-neutral-500">SKUs at or below threshold</span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 flex flex-col justify-between border border-neutral-200/80 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-neutral-500">Return Requests</span>
+              <AlertTriangle className={`w-4 h-4 ${returnRequests.length > 0 ? 'text-amber-600' : 'text-emerald-700'}`} />
+            </div>
+            <div className="mt-3 flex flex-col gap-0.5">
+              <div className="text-2xl font-extrabold text-[#0F291E] tracking-tight">{returnRequests.length}</div>
+              <span className="text-[11px] text-neutral-500">
+                {returnRequests.length > 0 ? 'Customer returns needing review' : 'No active return requests'}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Two-Column Balance Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column (65% width -> 8 cols) */}
-          <div className="lg:col-span-8 flex flex-col gap-6 min-w-0">
-            {/* Sales Overview Card with SVG Chart */}
-            <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-2xs border border-[#C1C8C2]/40 flex flex-col gap-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-neutral-100">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-base font-bold text-[#151D18]">Sales Overview</span>
-                  <span className="text-xs text-[#717973]">
-                    Gross merchandise value trajectory over past {activeRange === '7D' ? '7 days' : activeRange === '30D' ? '30 days' : activeRange === '90D' ? '90 days' : '1 year'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1.5 bg-[#EDF6ED] px-2.5 py-1 rounded-lg">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#2C694E]" />
-                    <span className="text-[11px] font-mono text-[#151D18] font-medium">Revenue (₹)</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 bg-neutral-100 px-2.5 py-1 rounded-lg">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#C1C8C2]" />
-                    <span className="text-[11px] font-mono text-[#717973] font-medium">Prior Period</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Line Chart Visualization */}
-              <div className="w-full relative mt-2 pt-6">
-                {/* Tooltip overlay sample (Hover Point) */}
-                <div className="absolute left-[62%] top-2 -translate-x-1/2 bg-[#012D1D] text-white px-3 py-1.5 rounded-xl shadow-md pointer-events-none flex flex-col items-center z-10 animate-in fade-in">
-                  <span className="text-[10px] text-[#AEEECB] font-bold leading-tight">LATEST PEAK</span>
-                  <span className="text-xs font-mono font-bold leading-tight">{metrics?.totalRevenueFormatted || '₹14,82,450'}</span>
-                  <div className="w-2 h-2 bg-[#012D1D] rotate-45 -mb-1 mt-1" />
-                </div>
-
-                {/* Responsive SVG Curve */}
-                <svg className="w-full h-52 overflow-visible" fill="none" preserveAspectRatio="none" viewBox="0 0 680 200">
-                  <defs>
-                    <linearGradient id="groveSalesGrad" x1="0" x2="0" y1="0" y2="1">
-                      <stop offset="0%" stopColor="#2c694e" stopOpacity="0.25" />
-                      <stop offset="85%" stopColor="#2c694e" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
-                  {/* Grid Lines */}
-                  <line stroke="#e1ebe2" strokeDasharray="4 4" strokeWidth="1" x1="0" x2="680" y1="180" y2="180" />
-                  <line stroke="#e1ebe2" strokeDasharray="4 4" strokeWidth="1" x1="0" x2="680" y1="120" y2="120" />
-                  <line stroke="#e1ebe2" strokeDasharray="4 4" strokeWidth="1" x1="0" x2="680" y1="60" y2="60" />
-                  {/* Prior Period Ghost Line */}
-                  <path 
-                    d="M 0,160 C 50,155 100,165 150,140 C 200,120 250,135 300,125 C 350,110 400,118 450,105 C 500,90 550,110 600,95 C 640,85 660,78 680,75" 
-                    fill="none" 
-                    stroke="#c1c8c2" 
-                    strokeDasharray="3 3" 
-                    strokeWidth="1.5" 
-                  />
-                  {/* Gradient Area */}
-                  <path 
-                    d="M 0,145 C 50,140 100,150 150,115 C 200,85 240,110 290,90 C 340,70 380,85 430,48 C 480,20 530,65 580,42 C 630,22 660,35 680,25 L 680,180 L 0,180 Z" 
-                    fill="url(#groveSalesGrad)" 
-                  />
-                  {/* Primary Metric Spline */}
-                  <path 
-                    d="M 0,145 C 50,140 100,150 150,115 C 200,85 240,110 290,90 C 340,70 380,85 430,48 C 480,20 530,65 580,42 C 630,22 660,35 680,25" 
-                    fill="none" 
-                    stroke="#2c694e" 
-                    strokeLinecap="round" 
-                    strokeWidth="2.5" 
-                  />
-                  {/* High Point Marker Target */}
-                  <circle cx="430" cy="48" fill="#1b4332" r="5" stroke="#ffffff" strokeWidth="2" />
-                </svg>
-
-                {/* Axis Labels */}
-                <div className="flex justify-between items-center pt-2 font-mono text-[11px] text-[#717973]">
-                  {(metrics?.monthlyRevenueData && metrics.monthlyRevenueData.length > 0) ? (
-                    metrics.monthlyRevenueData.map((m, idx) => (
-                      <span 
-                        key={m.month} 
-                        className={idx === (metrics.monthlyRevenueData.length - 1) ? "text-[#2C694E] font-bold" : ""}
-                      >
-                        {m.month}
-                      </span>
-                    ))
-                  ) : (
-                    <>
-                      <span>Oct 01</span>
-                      <span>Oct 08</span>
-                      <span>Oct 15</span>
-                      <span className="text-[#2C694E] font-bold">Oct 24 (Peak)</span>
-                      <span>Oct 31</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Recent Orders Card */}
-            <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-2xs border border-[#C1C8C2]/40 flex flex-col gap-4">
-              <div className="flex items-center justify-between pb-2 border-b border-neutral-100">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-base font-bold text-[#151D18]">Recent Orders</span>
-                  <span className="text-xs text-[#717973]">Latest incoming procurement purchase orders</span>
+        {/* Two-Column Operations Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Column (8 cols): Recent Orders */}
+          <div className="lg:col-span-8 flex flex-col gap-5 min-w-0">
+            <div className="bg-white rounded-2xl p-5 shadow-2xs border border-neutral-200/80 flex flex-col gap-4">
+              <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
+                <div>
+                  <h2 className="text-base font-bold text-[#0F291E]">Recent Orders</h2>
+                  <p className="text-xs text-neutral-500">Latest incoming orders requiring action or tracking</p>
                 </div>
                 <Link 
                   to="/dealer/orders"
@@ -421,6 +268,46 @@ export default function DealerDashboard() {
 
           {/* Right Column (35% width -> 4 cols) */}
           <div className="lg:col-span-4 flex flex-col gap-6">
+            {/* Return Requests Card */}
+            <div className="bg-white rounded-2xl p-5 shadow-2xs border border-[#C1C8C2]/40 flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="text-base font-bold text-[#151D18]">Return Requests</span>
+                <Link to="/dealer/orders" className="text-xs font-bold text-[#2C694E] hover:underline">
+                  Manage
+                </Link>
+              </div>
+              {returnRequests.length === 0 ? (
+                <div className="py-4 text-center text-xs text-[#717973] bg-[#F8FAF8] rounded-xl border border-[#C1C8C2]/30">
+                  No customer return requests right now.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {returnRequests.slice(0, 4).map((retOrder) => {
+                    const retItem = (retOrder.items || []).find((i) => i.returnStatus && i.returnStatus !== 'None') || retOrder.product;
+                    return (
+                      <Link
+                        key={retOrder.id}
+                        to={`/dealer/orders/${retOrder.id}`}
+                        className="p-3 rounded-xl bg-amber-50/70 hover:bg-amber-50 border border-amber-200/70 flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#151D18] truncate">
+                            {retItem?.name || 'Returned Product'}
+                          </div>
+                          <div className="text-[11px] text-amber-900 truncate mt-0.5">
+                            #{retOrder.id} • {retItem?.returnReason || retOrder.orderStatus}
+                          </div>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-mono text-[10px] font-bold">
+                          {retOrder.orderStatus}
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* Low Stock Alerts Card */}
             <div className="bg-white rounded-2xl p-5 shadow-2xs border border-[#C1C8C2]/40 flex flex-col gap-4">
               <div className="flex items-center justify-between">

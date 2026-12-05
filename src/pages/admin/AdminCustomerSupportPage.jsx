@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   getAdminSupportTickets,
   updateTicketStatus,
@@ -57,6 +58,8 @@ export default function AdminCustomerSupportPage() {
   const [activeTab, setActiveTab] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Selected Ticket Drawer
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -123,6 +126,15 @@ export default function AdminCustomerSupportPage() {
       return matchSearch && matchTab && matchCategory;
     });
   }, [tickets, searchQuery, activeTab, categoryFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, activeTab, categoryFilter, pageSize]);
+
+  const paginatedTickets = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredTickets.slice(start, start + pageSize);
+  }, [filteredTickets, currentPage, pageSize]);
 
   const handleOpenTicket = (ticket) => {
     const all = getAdminSupportTickets();
@@ -322,14 +334,14 @@ export default function AdminCustomerSupportPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#C1C8C2]/30">
-              {filteredTickets.length === 0 ? (
+              {paginatedTickets.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="py-12 text-center text-[#717973]">
                     No customer support tickets match the selected filters.
                   </td>
                 </tr>
               ) : (
-                filteredTickets.map((tck) => {
+                paginatedTickets.map((tck) => {
                   const cust = tck.customerSnapshot || {};
                   const customerName = cust.name || tck.requesterName;
                   const customerEmail = cust.email || tck.requesterEmail;
@@ -406,6 +418,13 @@ export default function AdminCustomerSupportPage() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          currentPage={currentPage}
+          totalItems={filteredTickets.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Ticket Details & Resolution Drawer */}

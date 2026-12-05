@@ -4,6 +4,33 @@
  */
 import { ordersApi } from './apiClient.js';
 
+function normalizeOrderItem(i) {
+  const populatedProduct = i.product && typeof i.product === 'object' ? i.product : null;
+  const resolvedReturnPolicy = populatedProduct?.returnPolicy || i.returnPolicy || {
+    returnType: 'RETURN_AND_REFUND',
+    returnWindowDays: 7
+  };
+
+  return {
+    id: populatedProduct?._id || i.product || i.id,
+    itemId: i._id,
+    name: i.name,
+    price: i.price,
+    originalPrice: i.mrp || i.price,
+    quantity: i.quantity,
+    image: i.image || '/images/prod-tractor.png',
+    category: i.category || 'General',
+    dealerId: i.dealerCode || 'DEALER_001',
+    dealerName: i.dealerName || 'GROVE Dealer',
+    subtotal: i.subtotal || i.price * i.quantity,
+    returnPolicy: resolvedReturnPolicy,
+    returnStatus: i.returnStatus || 'None',
+    returnReason: i.returnReason || '',
+    returnComments: i.returnComments || '',
+    returnRequestedAt: i.returnRequestedAt || null
+  };
+}
+
 /**
  * Returns all orders for a specific customer ID from localStorage cache.
  */
@@ -39,18 +66,7 @@ export async function syncCustomerOrders(customerId) {
         deliveredAt: o.deliveredAt || o.timeline?.find((t) => t.status === 'Delivered')?.timestamp,
         trackingNumber: o.dealerOrders?.[0]?.trackingNumber || 'EXP-DLH-IND',
         estimatedDelivery: o.dealerOrders?.[0]?.estimatedDelivery || '3-5 Business Days',
-        items: (o.items || []).map((i) => ({
-          id: i.product || i.id,
-          name: i.name,
-          price: i.price,
-          originalPrice: i.mrp || i.price,
-          quantity: i.quantity,
-          image: i.image || '/images/prod-tractor.png',
-          category: i.category || 'General',
-          dealerId: i.dealerCode || 'DEALER_001',
-          dealerName: i.dealerName || 'GROVE Dealer',
-          subtotal: i.subtotal || i.price * i.quantity
-        })),
+        items: (o.items || []).map(normalizeOrderItem),
         shippingAddress: o.shippingAddress,
         pricing: o.pricing,
         payment: o.payment,
@@ -89,18 +105,7 @@ export async function fetchCustomerOrderById(orderId, customerId) {
         deliveredAt: o.deliveredAt || o.timeline?.find((t) => t.status === 'Delivered')?.timestamp,
         trackingNumber: o.dealerOrders?.[0]?.trackingNumber || o.trackingNumber || 'EXP-DLH-IND',
         estimatedDelivery: o.dealerOrders?.[0]?.estimatedDelivery || o.estimatedDelivery || '3-5 Business Days',
-        items: (o.items || []).map((i) => ({
-          id: i.product || i.id,
-          name: i.name,
-          price: i.price,
-          originalPrice: i.mrp || i.price,
-          quantity: i.quantity,
-          image: i.image || '/images/prod-tractor.png',
-          category: i.category || 'General',
-          dealerId: i.dealerCode || 'DEALER_001',
-          dealerName: i.dealerName || 'GROVE Dealer',
-          subtotal: i.subtotal || i.price * i.quantity
-        })),
+        items: (o.items || []).map(normalizeOrderItem),
         shippingAddress: o.shippingAddress,
         pricing: o.pricing,
         payment: o.payment,
@@ -344,6 +349,41 @@ export function cancelOrder(customerId, orderId, cancelReason = 'Customer reques
   });
 
   return { success: true, order: updatedOrder };
+}
+
+/**
+ * Requests a return/replacement for a delivered order item and persists to MongoDB.
+ */
+export async function requestOrderItemReturn(customerId, orderId, { productId, requestedAction, reason, comments = '' }) {
+  const res = await ordersApi.requestReturn(orderId, { productId, requestedAction, reason, comments });
+  const serverOrder = res?.order || res?.data || res;
+
+  if (customerId) {
+    const existing = getCustomerOrders(customerId);
+    const updatedList = existing.map((o) => {
+      if (String(o.orderId) !== String(orderId)) return o;
+      return {
+        ...o,
+        status: serverOrder?.orderStatus || 'Return Requested',
+        items: (o.items || []).map((item) =>
+          String(item.id) === String(productId) || String(item.itemId) === String(productId)
+            ? {
+                ...item,
+                returnStatus: 'Requested',
+                returnRequestedAction: requestedAction || '',
+                returnReason: reason,
+                returnComments: comments,
+                returnRequestedAt: new Date().toISOString()
+              }
+            : item
+        ),
+        timeline: serverOrder?.timeline || o.timeline
+      };
+    });
+    saveCustomerOrders(customerId, updatedList);
+  }
+
+  return { success: true, order: serverOrder };
 }
 
 /**

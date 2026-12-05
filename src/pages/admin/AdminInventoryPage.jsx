@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   getAdminProducts,
   getAdminInventoryMovementLogs,
@@ -18,11 +20,19 @@ import {
 } from 'lucide-react';
 
 export default function AdminInventoryPage() {
+  const [searchParams] = useSearchParams();
   const [products, setProducts] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
+
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q !== null) setSearchQuery(q);
+  }, [searchParams]);
   const [dealerFilter, setDealerFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [stockStatusFilter, setStockStatusFilter] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modals & Drawers
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -77,10 +87,10 @@ export default function AdminInventoryPage() {
       const q = searchQuery.toLowerCase().trim();
       const matchSearch =
         !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        p.dealerName.toLowerCase().includes(q) ||
-        (p.location && p.location.toLowerCase().includes(q));
+        String(p.name || '').toLowerCase().includes(q) ||
+        String(p.sku || '').toLowerCase().includes(q) ||
+        String(p.dealerName || '').toLowerCase().includes(q) ||
+        String(p.location || '').toLowerCase().includes(q);
 
       const matchDealer = dealerFilter === 'All' || p.dealerName === dealerFilter;
       const matchCat = categoryFilter === 'All' || p.category === categoryFilter;
@@ -97,6 +107,15 @@ export default function AdminInventoryPage() {
       return matchSearch && matchDealer && matchCat && matchStock;
     });
   }, [products, searchQuery, dealerFilter, categoryFilter, stockStatusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, dealerFilter, categoryFilter, stockStatusFilter, pageSize]);
+
+  const paginatedItems = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredItems.slice(start, start + pageSize);
+  }, [filteredItems, currentPage, pageSize]);
 
   const handleOpenAdjust = (prod) => {
     setSelectedProduct(prod);
@@ -276,14 +295,14 @@ export default function AdminInventoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#C1C8C2]/30">
-              {filteredItems.length === 0 ? (
+              {paginatedItems.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="py-10 text-center text-[#717973]">
                     No inventory items matched your filter criteria.
                   </td>
                 </tr>
               ) : (
-                filteredItems.map((prod) => {
+                paginatedItems.map((prod) => {
                   const isOut = prod.stock <= 0;
                   const isLow = prod.stock > 0 && prod.stock <= (prod.threshold || 10);
 
@@ -362,6 +381,13 @@ export default function AdminInventoryPage() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          currentPage={currentPage}
+          totalItems={filteredItems.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Adjust Stock Modal */}

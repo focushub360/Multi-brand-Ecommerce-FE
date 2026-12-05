@@ -73,7 +73,7 @@ export default function Footer() {
 
           {/* Shop */}
           <div className="col-span-1">
-            <h4 className="text-white text-[11px] sm:text-xs font-extrabold tracking-[0.14em] uppercase mb-3 sm:mb-4">
+            <h4 className="text-white text-xs font-bold mb-3 sm:mb-4">
               Shop
             </h4>
             <ul className="space-y-2 sm:space-y-2.5 text-xs font-medium text-neutral-400">
@@ -98,7 +98,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <a href="#best-sellers" className="hover:text-white transition-colors">
+                <a href="/#best-sellers" className="hover:text-white transition-colors">
                   Best Sellers
                 </a>
               </li>
@@ -107,36 +107,31 @@ export default function Footer() {
 
           {/* Customer Support */}
           <div className="col-span-1">
-            <h4 className="text-white text-[11px] sm:text-xs font-extrabold tracking-[0.14em] uppercase mb-3 sm:mb-4">
+            <h4 className="text-white text-xs font-bold mb-3 sm:mb-4">
               Support
             </h4>
             <ul className="space-y-2 sm:space-y-2.5 text-xs font-medium text-neutral-400">
-              <li>
-                <a href="#contact" className="hover:text-white transition-colors">
-                  Contact Us
-                </a>
-              </li>
               <li>
                 <Link to="/account/support" className="hover:text-white transition-colors">
                   Help Center &amp; Support
                 </Link>
               </li>
               <li>
-                <a href="#tracking" className="hover:text-white transition-colors">
+                <Link to="/account/orders" className="hover:text-white transition-colors">
                   Order Tracking
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#returns" className="hover:text-white transition-colors">
+                <Link to="/returns-and-refunds" className="hover:text-white transition-colors">
                   Returns &amp; Refunds
-                </a>
+                </Link>
               </li>
             </ul>
           </div>
 
           {/* Business */}
           <div className="col-span-1">
-            <h4 className="text-white text-[11px] sm:text-xs font-extrabold tracking-[0.14em] uppercase mb-3 sm:mb-4">
+            <h4 className="text-white text-xs font-bold mb-3 sm:mb-4">
               Business
             </h4>
             <ul className="space-y-2 sm:space-y-2.5 text-xs font-medium text-neutral-400">
@@ -146,48 +141,43 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <a href="#dealer-login" className="hover:text-white transition-colors">
+                <Link to="/login" className="hover:text-white transition-colors">
                   Dealer Login
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#b2b-procurement" className="hover:text-white transition-colors">
-                  B2B Procurement
-                </a>
+                <Link to="/dealer-code-of-conduct" className="hover:text-white transition-colors">
+                  Dealer Code of Conduct
+                </Link>
               </li>
               <li>
-                <a href="#fleet" className="hover:text-white transition-colors">
-                  Fleet Accounts
-                </a>
+                <Link to="/b2b-terms-of-service" className="hover:text-white transition-colors">
+                  B2B Terms of Service
+                </Link>
               </li>
             </ul>
           </div>
 
           {/* Company */}
           <div className="col-span-1">
-            <h4 className="text-white text-[11px] sm:text-xs font-extrabold tracking-[0.14em] uppercase mb-3 sm:mb-4">
+            <h4 className="text-white text-xs font-bold mb-3 sm:mb-4">
               Company
             </h4>
             <ul className="space-y-2 sm:space-y-2.5 text-xs font-medium text-neutral-400">
               <li>
-                <a href="#about" className="hover:text-white transition-colors">
+                <Link to="/about" className="hover:text-white transition-colors">
                   About GROVE
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#privacy" className="hover:text-white transition-colors">
+                <Link to="/privacy-policy" className="hover:text-white transition-colors">
                   Privacy Policy
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#terms" className="hover:text-white transition-colors">
-                  Terms of Service
-                </a>
-              </li>
-              <li>
-                <a href="#careers" className="hover:text-white transition-colors">
-                  Careers
-                </a>
+                <Link to="/terms-and-conditions" className="hover:text-white transition-colors">
+                  Terms &amp; Conditions
+                </Link>
               </li>
             </ul>
           </div>
@@ -197,20 +187,14 @@ export default function Footer() {
         <div className="pt-6 sm:pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500 font-medium text-center sm:text-left">
           <p>© {CURRENT_YEAR} GROVE Marketplace Inc. All rights reserved.</p>
 
-          <div className="flex items-center gap-4 sm:gap-6 flex-wrap justify-center">
-            <span className="inline-flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#8BCB45]" />
-              <span className="text-neutral-400 text-[11px] sm:text-xs">Systems Operational</span>
-            </span>
-
-            <button
-              onClick={scrollToTop}
-              className="inline-flex items-center gap-1.5 text-neutral-400 hover:text-white transition-colors cursor-pointer text-[11px] sm:text-xs"
-            >
-              <span>Back to top</span>
-              <ArrowUp className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={scrollToTop}
+            className="inline-flex items-center gap-1.5 text-neutral-400 hover:text-white transition-colors cursor-pointer text-[11px] sm:text-xs"
+          >
+            <span>Back to top</span>
+            <ArrowUp className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
     </footer>

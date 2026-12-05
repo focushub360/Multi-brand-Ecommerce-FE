@@ -70,7 +70,7 @@ export function clearStoredCustomer() {
   try {
     localStorage.removeItem(CUSTOMER_AUTH_KEY);
     localStorage.removeItem('grove_customer_token');
-    localStorage.removeItem('grove_auth_token');
+    localStorage.removeItem('grove_customer_refresh_token');
     window.dispatchEvent(new Event('grove_auth_changed'));
   } catch (err) {
     console.error('Failed to clear customer session', err);
@@ -143,6 +143,9 @@ export function setStoredDealer(dealer) {
       dealerId: resolvedDealerId,
       dealerCode: dealer.dealerCode || resolvedDealerId,
       primaryCategory: dealer.primaryCategory || null,
+      status: dealer.status || null,
+      bankVerificationStatus: dealer.bankVerificationStatus || null,
+      onboardingConfirmed: Boolean(dealer.onboardingConfirmed),
       mustChangePassword: Boolean(dealer.mustChangePassword),
       token: dealer.token
     };
@@ -178,7 +181,7 @@ export function clearStoredDealer() {
   try {
     localStorage.removeItem(DEALER_AUTH_KEY);
     localStorage.removeItem('grove_dealer_token');
-    localStorage.removeItem('grove_auth_token');
+    localStorage.removeItem('grove_dealer_refresh_token');
     try {
       const legacyRaw = localStorage.getItem(CUSTOMER_AUTH_KEY);
       if (legacyRaw) {
@@ -419,6 +422,9 @@ export async function authenticateUser(email, password) {
           'DEALER_001'
         ) : undefined),
         primaryCategory: apiRes.dealer?.primaryCategoryName || null,
+        status: apiRes.dealer?.status || null,
+        bankVerificationStatus: apiRes.dealer?.bankVerificationStatus || null,
+        onboardingConfirmed: Boolean(apiRes.dealer?.onboardingConfirmed),
         mustChangePassword: Boolean(apiRes.mustChangePassword || backendUser.mustChangePassword),
         token: apiRes.accessToken
       };

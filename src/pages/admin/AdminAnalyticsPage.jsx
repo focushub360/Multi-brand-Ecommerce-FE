@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   getAdminAnalytics,
-  fetchAdminAnalyticsFromApi
+  fetchAdminAnalyticsFromApi,
+  syncAdminDataFromApi
 } from '../../services/adminService';
 import { RefreshCw, Package, Store, BarChart3, TrendingUp, Calendar } from 'lucide-react';
 
@@ -13,19 +15,39 @@ export default function AdminAnalyticsPage() {
   const [hoveredIndex, setHoveredIndex] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const [syncNotice, setSyncNotice] = useState('');
+  const [dealerRankPage, setDealerRankPage] = useState(1);
+  const [topProdPage, setTopProdPage] = useState(1);
+  const analyticsPageSize = 10;
 
   const loadData = async (isManual = false) => {
-    if (isManual) setIsRefreshing(true);
+    if (isManual) {
+      setIsRefreshing(true);
+      setSyncNotice('');
+    }
     try {
-      const data = await fetchAdminAnalyticsFromApi();
+      const [, data] = await Promise.all([
+        isManual ? syncAdminDataFromApi() : Promise.resolve(),
+        fetchAdminAnalyticsFromApi()
+      ]);
       if (data) {
         setAnalytics(data);
       } else {
         setAnalytics(getAdminAnalytics());
       }
+      setLastSyncedAt(new Date());
+      if (isManual) {
+        setSyncNotice('Live database metrics synced');
+        setTimeout(() => setSyncNotice(''), 3000);
+      }
     } catch (err) {
       console.error('Failed to fetch analytics:', err);
       setAnalytics(getAdminAnalytics());
+      if (isManual) {
+        setSyncNotice('Sync failed — showing cached data');
+        setTimeout(() => setSyncNotice(''), 3000);
+      }
     } finally {
       setIsLoading(false);
       if (isManual) setIsRefreshing(false);
@@ -83,6 +105,20 @@ export default function AdminAnalyticsPage() {
 
   const topProducts = analytics?.topProducts || [];
 
+  useEffect(() => {
+    setDealerRankPage(1);
+  }, [period, dealerSalesRanking.length]);
+
+  const paginatedDealerRanking = useMemo(() => {
+    const start = (dealerRankPage - 1) * analyticsPageSize;
+    return dealerSalesRanking.slice(start, start + analyticsPageSize);
+  }, [dealerSalesRanking, dealerRankPage]);
+
+  const paginatedTopProducts = useMemo(() => {
+    const start = (topProdPage - 1) * analyticsPageSize;
+    return topProducts.slice(start, start + analyticsPageSize);
+  }, [topProducts, topProdPage]);
+
   // SVG Chart calculation with safe division guarding
   const maxRevenue = trendData.length > 0 ? Math.max(...trendData.map((d) => Number(d.revenue || 0)), 1) : 1;
   const chartHeight = 180;
@@ -110,31 +146,34 @@ export default function AdminAnalyticsPage() {
     <AdminLayout>
       <AdminPageHeader
         title="Platform Commercial Intelligence"
-        subtitle="Aggregated gross merchandising volume (GMV), dealer cohort revenue shares, and agricultural category velocity directly from database."
-        badge="Live Database Analytics"
-        breadcrumbs={[{ label: 'Analytics' }]}
+        subtitle="Aggregated gross merchandising volume (GMV), dealer cohort revenue shares, and category velocity directly from database."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {(syncNotice || lastSyncedAt) && (
+              <span className="text-[11px] font-medium text-[#5A655E] bg-white border border-[#DDE3DE] px-2.5 py-1.5 rounded-xl tabular-nums">
+                {syncNotice || `Synced ${lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => loadData(true)}
               disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#C1C8C2]/60 text-xs font-semibold text-[#012D1D] hover:bg-[#F3FCF3] transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#DDE3DE] text-xs font-semibold text-[#0F1F18] hover:bg-[#F6F8F6] hover:border-[#0A3325] transition-all cursor-pointer disabled:opacity-50"
               title="Refresh live metrics from database"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-emerald-700' : 'text-[#717973]'}`} />
-              <span>{isRefreshing ? 'Syncing...' : 'Sync Live DB'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#0A3325]' : 'text-[#5A655E]'}`} />
+              <span>{isRefreshing ? 'Syncing...' : 'Live Sync'}</span>
             </button>
-            <div className="inline-flex p-1 rounded-xl bg-white border border-[#C1C8C2]/60 shadow-2xs">
+            <div className="inline-flex p-1 rounded-xl bg-white border border-[#DDE3DE]">
               {['daily', 'weekly', 'monthly'].map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => setPeriod(p)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold capitalize transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-all cursor-pointer ${
                     period === p
-                      ? 'bg-[#012D1D] text-white shadow-2xs'
-                      : 'text-[#717973] hover:text-[#012D1D]'
+                      ? 'bg-[#0A3325] text-white'
+                      : 'text-[#5A655E] hover:text-[#0F1F18]'
                   }`}
                 >
                   {p}
@@ -355,7 +394,7 @@ export default function AdminAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#C1C8C2]/30">
-                  {dealerSalesRanking.map((dealer, idx) => (
+                  {paginatedDealerRanking.map((dealer, idx) => (
                     <tr key={dealer.dealerId || idx} className="hover:bg-[#F8FAF8]">
                       <td className="py-2.5 font-bold text-[#151D18]">{dealer.dealerName}</td>
                       <td className="py-2.5 text-center font-mono text-[#717973]">{dealer.orders}</td>
@@ -367,6 +406,14 @@ export default function AdminAnalyticsPage() {
               </table>
             )}
           </div>
+          {dealerSalesRanking.length > analyticsPageSize && (
+            <AdminPagination
+              currentPage={dealerRankPage}
+              totalItems={dealerSalesRanking.length}
+              pageSize={analyticsPageSize}
+              onPageChange={setDealerRankPage}
+            />
+          )}
         </div>
       </div>
 
@@ -396,7 +443,7 @@ export default function AdminAnalyticsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#C1C8C2]/30">
-                {topProducts.map((p, idx) => (
+                {paginatedTopProducts.map((p, idx) => (
                   <tr key={p.id || idx} className="hover:bg-[#F8FAF8]">
                     <td className="py-2.5 font-bold text-[#151D18]">{p.name}</td>
                     <td className="py-2.5 font-mono text-[#717973]">{p.sku}</td>
@@ -409,6 +456,14 @@ export default function AdminAnalyticsPage() {
               </tbody>
             </table>
           </div>
+          {topProducts.length > analyticsPageSize && (
+            <AdminPagination
+              currentPage={topProdPage}
+              totalItems={topProducts.length}
+              pageSize={analyticsPageSize}
+              onPageChange={setTopProdPage}
+            />
+          )}
         </div>
       )}
     </AdminLayout>

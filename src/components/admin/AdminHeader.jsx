@@ -1,30 +1,37 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { 
-  Search, 
-  Bell, 
-  Menu, 
-  ChevronDown, 
-  LogOut, 
-  ExternalLink,
+import {
+  Search,
+  Bell,
+  Menu,
+  ChevronDown,
+  LogOut,
   ShieldCheck,
   Settings,
   Headphones,
   FileText,
   Activity,
-  Store
+  Store,
+  Package,
+  ShoppingCart,
+  Check
 } from 'lucide-react';
-import { getStoredAdmin, logoutAdmin } from '../../utils/adminAuth';
+import { getStoredAdmin, isAdminAuthenticated, logoutAdmin } from '../../utils/adminAuth';
 import { adminApi } from '../../services/apiClient';
+import { getAdminProducts, getAdminOrders, syncAdminDataFromApi } from '../../services/adminService';
+import { getAdminDealers } from '../../services/adminDealerService';
 
 export default function AdminHeader({ onToggleMobile }) {
   const navigate = useNavigate();
   const admin = getStoredAdmin();
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const dropdownRef = useRef(null);
   const notifRef = useRef(null);
+  const searchRef = useRef(null);
+  const searchInputRef = useRef(null);
 
   const adminName = admin?.name || 'GROVE Admin';
   const adminEmail = admin?.email || '';
@@ -32,7 +39,7 @@ export default function AdminHeader({ onToggleMobile }) {
   const adminDept = admin?.department || 'Platform Operations';
   const initials = admin?.avatar || 'GA';
 
-  // Close dropdown on outside click
+  // Close dropdowns on outside click + Ctrl+K search focus shortcut
   useEffect(() => {
     function handleClickOutside(event) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -41,10 +48,78 @@ export default function AdminHeader({ onToggleMobile }) {
       if (notifRef.current && !notifRef.current.contains(event.target)) {
         setNotificationsOpen(false);
       }
+      if (searchRef.current && !searchRef.current.contains(event.target)) {
+        setSearchFocused(false);
+      }
+    }
+    function handleKeyDown(event) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+
+    const products = getAdminProducts() || [];
+    const orders = getAdminOrders() || [];
+    const dealers = getAdminDealers() || [];
+
+    const matchedProducts = products
+      .filter((p) =>
+        String(p.sku || '').toLowerCase().includes(q) ||
+        String(p.name || '').toLowerCase().includes(q) ||
+        String(p.brand || '').toLowerCase().includes(q)
+      )
+      .slice(0, 4)
+      .map((p) => ({
+        type: 'Product / SKU',
+        label: p.name,
+        meta: p.sku || p.categoryName || 'Catalog',
+        path: `/admin/products?search=${encodeURIComponent(p.sku || p.name)}`,
+        icon: Package
+      }));
+
+    const matchedOrders = orders
+      .filter((o) =>
+        String(o.orderNumber || o.id || '').toLowerCase().includes(q) ||
+        String(o.customer?.name || o.customerName || '').toLowerCase().includes(q)
+      )
+      .slice(0, 3)
+      .map((o) => ({
+        type: 'Order',
+        label: String(o.orderNumber || o.id || ''),
+        meta: o.customer?.name || o.customerName || o.orderStatus || o.status || 'Order',
+        path: `/admin/orders?search=${encodeURIComponent(String(o.orderNumber || o.id || ''))}`,
+        icon: ShoppingCart
+      }));
+
+    const matchedDealers = dealers
+      .filter((d) =>
+        String(d.dealerCode || '').toLowerCase().includes(q) ||
+        String(d.businessName || '').toLowerCase().includes(q) ||
+        String(d.officialEmail || '').toLowerCase().includes(q)
+      )
+      .slice(0, 3)
+      .map((d) => ({
+        type: 'Dealer',
+        label: d.businessName,
+        meta: d.dealerCode || d.city || 'Partner',
+        path: `/admin/dealers?search=${encodeURIComponent(d.dealerCode || d.businessName)}`,
+        icon: Store
+      }));
+
+    return [...matchedProducts, ...matchedOrders, ...matchedDealers].slice(0, 8);
+  }, [searchQuery]);
 
   const handleLogout = () => {
     setProfileDropdownOpen(false);
@@ -54,8 +129,24 @@ export default function AdminHeader({ onToggleMobile }) {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/admin/orders?search=${encodeURIComponent(searchQuery.trim())}`);
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+
+    setSearchFocused(false);
+    if (searchResults.length > 0) {
+      navigate(searchResults[0].path);
+      return;
+    }
+
+    const q = trimmed.toLowerCase();
+    if (q.startsWith('sku-') || q.startsWith('grov-')) {
+      navigate(`/admin/products?search=${encodeURIComponent(trimmed)}`);
+    } else if (q.startsWith('dealer_') || q.startsWith('dealer-')) {
+      navigate(`/admin/dealers?search=${encodeURIComponent(trimmed)}`);
+    } else if (q.includes('@')) {
+      navigate(`/admin/users?search=${encodeURIComponent(trimmed)}`);
+    } else {
+      navigate(`/admin/orders?search=${encodeURIComponent(trimmed)}`);
     }
   };
 
@@ -68,6 +159,7 @@ export default function AdminHeader({ onToggleMobile }) {
     let isMounted = true;
 
     async function loadNotifications() {
+      if (!isAdminAuthenticated()) return;
       try {
         const res = await adminApi.getNotifications();
         if (isMounted) {
@@ -96,17 +188,45 @@ export default function AdminHeader({ onToggleMobile }) {
 
     loadNotifications();
     const interval = setInterval(loadNotifications, 30000); // Poll every 30s
+    const handleSyncEvent = () => loadNotifications();
+    window.addEventListener('grove:admin-notifs-updated', handleSyncEvent);
 
     return () => {
       isMounted = false;
       clearInterval(interval);
+      window.removeEventListener('grove:admin-notifs-updated', handleSyncEvent);
     };
   }, []);
+
+  const unreadNotifications = useMemo(
+    () => notifications.filter((n) => !n.isRead),
+    [notifications]
+  );
+  const latestUnread = useMemo(
+    () => unreadNotifications.slice(0, 5),
+    [unreadNotifications]
+  );
+
+  const handleMarkSingleRead = async (e, notif) => {
+    e.stopPropagation();
+    if (!notif?.id || notif.isRead) return;
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
+    );
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+    try {
+      await adminApi.markNotificationAsRead(notif.id);
+      window.dispatchEvent(new Event('grove:admin-notifs-updated'));
+    } catch {
+      // optimistic UI already updated
+    }
+  };
 
   const handleNotificationClick = async (notif) => {
     try {
       if (notif.id && !notif.isRead) {
         await adminApi.markNotificationAsRead(notif.id);
+        window.dispatchEvent(new Event('grove:admin-notifs-updated'));
       }
       setNotifications((prev) =>
         prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
@@ -123,18 +243,18 @@ export default function AdminHeader({ onToggleMobile }) {
   };
 
   const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
     try {
       await adminApi.markAllNotificationsAsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
+      window.dispatchEvent(new Event('grove:admin-notifs-updated'));
     } catch (e) {
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
+      // already updated optimistically
     }
   };
 
   return (
-    <header className="fixed top-0 left-0 md:left-64 right-0 h-16 bg-white/95 backdrop-blur-md border-b border-[#C1C8C2]/60 z-30 px-4 sm:px-6 md:px-8 flex items-center justify-between gap-4">
+    <header className="fixed top-0 left-0 md:left-64 right-0 h-16 bg-white/95 backdrop-blur-md border-b border-[#DDE3DE] z-30 px-4 sm:px-6 md:px-8 flex items-center justify-between gap-4">
       {/* Left: Mobile Toggle & Global Search Bar */}
       <div className="flex items-center gap-3 flex-1 max-w-xl">
         <button
@@ -146,52 +266,73 @@ export default function AdminHeader({ onToggleMobile }) {
           <Menu className="w-5 h-5" />
         </button>
 
-        <form onSubmit={handleSearchSubmit} className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#717973] pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search orders, dealers, SKUs, or buyers..."
-            className="w-full h-10 pl-9 pr-10 rounded-xl bg-[#F3FCF3] border border-[#C1C8C2]/50 text-[#151D18] placeholder:text-[#717973] text-xs sm:text-sm font-medium focus:outline-none focus:border-[#2C694E] focus:bg-white transition-all shadow-2xs"
-          />
-          <span className="hidden min-[450px]:inline-block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono bg-white px-1.5 py-0.5 rounded text-[#717973] border border-[#C1C8C2]/60 shadow-2xs pointer-events-none">
-            Ctrl K
-          </span>
-        </form>
+        <div ref={searchRef} className="relative flex-1">
+          <form onSubmit={handleSearchSubmit} className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5A655E] pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onFocus={() => {
+                setSearchFocused(true);
+                if (getAdminProducts().length === 0) {
+                  syncAdminDataFromApi().catch(() => {});
+                }
+              }}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchFocused(true);
+              }}
+              placeholder="Search SKUs, products, orders, dealers..."
+              className="w-full h-10 pl-9 pr-14 rounded-xl bg-[#F6F8F6] border border-[#DDE3DE] text-[#0F1F18] placeholder:text-[#5A655E] text-xs sm:text-sm font-medium focus:outline-none focus:border-[#0A3325] focus:bg-white transition-all"
+            />
+            <span className="hidden min-[450px]:inline-block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono bg-white px-1.5 py-0.5 rounded text-[#5A655E] border border-[#DDE3DE] pointer-events-none">
+              Ctrl K
+            </span>
+          </form>
+
+          {searchFocused && searchQuery.trim() !== '' && (
+            <div className="absolute left-0 right-0 mt-1.5 bg-white rounded-2xl shadow-xl border border-[#DDE3DE] overflow-hidden z-50">
+              {searchResults.length === 0 ? (
+                <div className="px-4 py-3 text-xs text-[#5A655E]">
+                  Press Enter to search for &ldquo;{searchQuery.trim()}&rdquo;
+                </div>
+              ) : (
+                <div className="divide-y divide-[#DDE3DE]/60 max-h-80 overflow-y-auto">
+                  {searchResults.map((item, idx) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={`${item.type}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setSearchFocused(false);
+                          navigate(item.path);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#F6F8F6] transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Icon className="w-4 h-4 text-[#0A3325] shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#0F1F18] truncate">{item.label}</p>
+                            <p className="text-[11px] text-[#5A655E] truncate">{item.meta}</p>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-semibold text-[#0A3325] bg-[#EEF3EF] px-2 py-0.5 rounded-md shrink-0">
+                          {item.type}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Core APIs Status Badge */}
-        <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F3FCF3] border border-[#C1C8C2]/40 text-[11px] font-mono text-[#0E5138]">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="font-semibold">Core APIs: 99.98%</span>
-        </div>
-
-        {/* Quick Link to Customer Marketplace */}
-        <Link
-          to="/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold text-[#717973] hover:text-[#012D1D] hover:bg-[#F3FCF3] px-2.5 py-1.5 rounded-xl border border-transparent hover:border-[#C1C8C2]/40 transition-colors"
-          title="Open GROVE Marketplace in new tab"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          <span>Marketplace</span>
-        </Link>
-
-        {/* Quick Link to Dealer Portal */}
-        <Link
-          to="/dealer/dashboard"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#0E5138] bg-[#AEEECB]/40 hover:bg-[#AEEECB]/70 px-2.5 py-1.5 rounded-xl transition-colors"
-          title="Open GROVE Dealer Portal in new tab"
-        >
-          <Store className="w-3.5 h-3.5" />
-          <span>Dealer Portal</span>
-        </Link>
 
         {/* Notification Bell with Dynamic Unread Counter */}
         <div className="relative" ref={notifRef}>
@@ -233,47 +374,59 @@ export default function AdminHeader({ onToggleMobile }) {
                 </div>
               </div>
 
-              {/* Notification List / Empty State */}
+              {/* Notification List (Latest 5 Unread) */}
               <div className="divide-y divide-neutral-100 text-xs max-h-80 overflow-y-auto">
-                {notifications.length === 0 ? (
-                  <div className="py-8 text-center text-[#717973]">
+                {latestUnread.length === 0 ? (
+                  <div className="py-8 text-center text-[#5A655E]">
                     <Bell className="w-7 h-7 mx-auto text-neutral-300 mb-2 stroke-1" />
-                    <p className="font-semibold text-xs text-neutral-700">No notifications</p>
-                    <p className="text-[11px] text-neutral-400 mt-0.5">All alerts and disputes are clear</p>
+                    <p className="font-semibold text-xs text-[#0F1F18]">All caught up</p>
+                    <p className="text-[11px] text-[#5A655E] mt-0.5">No unread notifications</p>
                   </div>
                 ) : (
-                  notifications.map((n) => (
+                  latestUnread.map((n) => (
                     <div
                       key={n.id}
                       onClick={() => handleNotificationClick(n)}
-                      className={`py-2.5 hover:bg-[#F3FCF3] rounded-lg px-2 transition-colors cursor-pointer ${
-                        !n.isRead ? 'bg-[#F3FCF3]/40' : 'opacity-70'
-                      }`}
+                      className="py-2.5 hover:bg-[#F6F8F6] rounded-lg px-2 transition-colors cursor-pointer bg-[#F6F8F6]/60"
                     >
-                      <div className="flex items-start justify-between gap-1">
-                        <p className={`font-semibold text-xs leading-snug ${n.urgent ? 'text-red-700' : 'text-[#151D18]'}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className={`font-semibold text-xs leading-snug ${n.urgent ? 'text-red-700' : 'text-[#0F1F18]'}`}>
                           {n.title}
                         </p>
-                        {n.urgent && (
-                          <span className="shrink-0 px-1.5 py-0.5 bg-red-100 text-red-700 text-[9px] font-bold rounded">
-                            Urgent
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {n.urgent && (
+                            <span className="px-1.5 py-0.5 bg-red-100 text-red-700 text-[9px] font-bold rounded">
+                              Urgent
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => handleMarkSingleRead(e, n)}
+                            title="Mark as read"
+                            aria-label="Mark as read"
+                            className="p-1 rounded-md text-[#5A655E] hover:text-[#0A3325] hover:bg-[#E4ECE6] transition-colors cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <p className="text-[#717973] text-[11px] mt-1 leading-relaxed">{n.desc}</p>
-                      <span className="text-[10px] font-mono text-neutral-400 mt-1 block">{n.time}</span>
+                      <p className="text-[#5A655E] text-[11px] mt-1 leading-relaxed line-clamp-2">{n.desc}</p>
+                      <span className="text-[10px] text-neutral-400 mt-1 block">{n.time}</span>
                     </div>
                   ))
                 )}
               </div>
 
-              <div className="pt-2.5 border-t border-neutral-100 text-center">
+              <div className="pt-2.5 border-t border-neutral-100 flex items-center justify-between text-xs">
+                <span className="text-[11px] text-[#5A655E]">
+                  {unreadCount > 5 ? `Showing latest 5 of ${unreadCount} unread` : `${unreadCount} unread`}
+                </span>
                 <Link
-                  to="/admin/support"
+                  to="/admin/notifications"
                   onClick={() => setNotificationsOpen(false)}
-                  className="text-xs font-bold text-[#2C694E] hover:underline"
+                  className="text-xs font-semibold text-[#0A3325] hover:underline"
                 >
-                  View All Platform Tickets →
+                  View All Notifications
                 </Link>
               </div>
             </div>

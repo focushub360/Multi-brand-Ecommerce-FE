@@ -11,6 +11,7 @@ import AgricultureProductCard from '../components/agriculture/AgricultureProduct
 import { useWishlist } from '../hooks/useWishlist';
 import { useCart } from '../hooks/useCart';
 import { isCustomerAuthenticated, setPendingAction } from '../utils/auth';
+import { goBackOrFallback } from '../utils/navigation';
 import { 
   ArrowLeft, 
   AlertCircle, 
@@ -32,22 +33,31 @@ export default function AgricultureProductDetailPage() {
 
   const [buyNowNotification, setBuyNowNotification] = useState(null);
   const [liveProduct, setLiveProduct] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [catalogList, setCatalogList] = useState([]);
   const reviewsRef = useRef(null);
 
   // Fetch live product from MongoDB by ID or Slug
   useEffect(() => {
-    if (!productId) return;
+    if (!productId) {
+      setIsLoading(false);
+      return;
+    }
+    let mounted = true;
+    setIsLoading(true);
+    setLiveProduct(null);
+
     productsApi.getByIdOrSlug(productId)
       .then((serverProd) => {
-        if (serverProd) {
+        if (mounted && serverProd) {
           const normalized = {
             ...serverProd,
             id: serverProd.id || serverProd._id,
             originalPrice: serverProd.originalPrice || serverProd.mrp || serverProd.price,
             category: serverProd.subcategory || serverProd.categoryName || 'Agriculture',
             inStock: (serverProd.stock !== undefined ? serverProd.stock > 0 : true) && serverProd.inStock !== false,
-            seller: serverProd.seller || { name: serverProd.dealerName || serverProd.dealer?.businessName || 'GROVE Authorized Dealer' },
+            seller: serverProd.seller || { name: serverProd.dealer?.businessName || serverProd.dealerName || 'GROVE Authorized Dealer' },
+            returnPolicy: serverProd.returnPolicy,
             images: serverProd.images?.length > 0 ? serverProd.images : [serverProd.image]
           };
           setLiveProduct(normalized);
@@ -55,10 +65,14 @@ export default function AgricultureProductDetailPage() {
       })
       .catch((err) => {
         console.warn('Backend agriculture detail fetch warning:', err.message);
+      })
+      .finally(() => {
+        if (mounted) setIsLoading(false);
       });
 
     productsApi.getAll({ category: 'Agriculture & Farming', limit: 12 })
       .then((res) => {
+        if (!mounted) return;
         const prods = res?.products || (Array.isArray(res) ? res : []);
         setCatalogList(prods.map((p) => ({
           ...p,
@@ -66,11 +80,15 @@ export default function AgricultureProductDetailPage() {
           originalPrice: p.originalPrice || p.mrp || p.price,
           category: p.subcategory || p.categoryName || 'Agriculture',
           inStock: (p.stock !== undefined ? p.stock > 0 : true) && p.inStock !== false,
-          seller: p.seller || { name: p.dealerName || 'GROVE Authorized Dealer' },
+          seller: p.seller || { name: p.dealer?.businessName || p.dealerName || 'GROVE Authorized Dealer' },
           images: p.images?.length > 0 ? p.images : [p.image]
         })));
       })
       .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
   }, [productId]);
 
   const product = liveProduct;
@@ -124,13 +142,7 @@ export default function AgricultureProductDetailPage() {
 
   // Handler for Back navigation with fallback to category catalogue
   const handleBack = () => {
-    if (window.history.state && typeof window.history.state.idx === 'number' && window.history.state.idx > 0) {
-      navigate(-1);
-    } else if (window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate('/agriculture');
-    }
+    goBackOrFallback(navigate, '/agriculture');
   };
 
   // Handler for jumping to reviews tab
@@ -163,10 +175,48 @@ export default function AgricultureProductDetailPage() {
 
     sessionStorage.setItem('grove_buynow_item', JSON.stringify({
       product: prod,
-      quantity: qty
+      quantity: qty,
+      productUrl: window.location.pathname
     }));
     navigate('/checkout?mode=buynow');
   };
+
+  // Loading state while fetching product details
+  if (isLoading) {
+    return (
+      <main className="min-h-screen bg-[#F8FAF5] text-neutral-900 flex flex-col justify-between">
+        <div>
+          <div className="border-b border-neutral-200 bg-white/70 backdrop-blur-xs">
+            <Navbar darkText={true} />
+          </div>
+
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16 py-10">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 animate-pulse">
+              <div className="lg:col-span-6">
+                <div className="aspect-square w-full rounded-[24px] bg-white border border-neutral-200/80" />
+              </div>
+              <div className="lg:col-span-6 space-y-4 pt-2">
+                <div className="w-28 h-5 rounded-full bg-neutral-200" />
+                <div className="w-4/5 h-8 rounded-lg bg-neutral-200" />
+                <div className="w-2/5 h-5 rounded bg-neutral-200" />
+                <div className="w-1/3 h-10 rounded-lg bg-neutral-200 mt-4" />
+                <div className="w-full h-24 rounded-2xl bg-neutral-200/70" />
+                <div className="grid grid-cols-2 gap-3 pt-2">
+                  <div className="h-12 rounded-xl bg-neutral-200" />
+                  <div className="h-12 rounded-xl bg-neutral-200" />
+                </div>
+                <p className="text-xs font-semibold text-neutral-500 pt-2">
+                  Loading product details...
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <Footer />
+      </main>
+    );
+  }
 
   // If product not found
   if (!product) {
@@ -259,7 +309,14 @@ export default function AgricultureProductDetailPage() {
           {/* Deep Details & Reviews Tabs */}
           <ProductSpecsAndReviewsTabs 
             product={product} 
-            reviewsRef={reviewsRef} 
+            reviewsRef={reviewsRef}
+            onReviewsLoaded={(data) => {
+              setLiveProduct((prev) =>
+                prev
+                  ? { ...prev, rating: data.averageRating ?? prev.rating, reviewCount: data.totalReviews ?? prev.reviewCount }
+                  : prev
+              );
+            }}
           />
 
           {/* Related Agricultural Products */}

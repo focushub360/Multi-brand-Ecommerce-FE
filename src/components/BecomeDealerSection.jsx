@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Store, TrendingUp, Users } from 'lucide-react';
+import { ArrowRight, CheckCircle2, TrendingUp, Users } from 'lucide-react';
 
 export default function BecomeDealerSection() {
   const perks = [
@@ -18,13 +18,6 @@ export default function BecomeDealerSection() {
         <div className="bg-[#08281D] border border-white/10 rounded-[24px] sm:rounded-[28px] p-5 sm:p-8 md:p-14 lg:p-16 flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-10 shadow-2xl relative">
           {/* Left Text & CTA */}
           <div className="max-w-2xl text-center lg:text-left w-full">
-            <div className="inline-flex items-center gap-2 bg-[#8BCB45]/15 border border-[#8BCB45]/30 px-3 py-1 rounded-full mb-3 sm:mb-4">
-              <Store className="w-3.5 h-3.5 text-[#8BCB45]" />
-              <span className="text-[10px] sm:text-[11px] font-extrabold text-[#8BCB45] tracking-[0.14em] uppercase">
-                GROW WITH GROVE
-              </span>
-            </div>
-
             <h2 
               className="text-[24px] min-[360px]:text-[28px] sm:text-[38px] lg:text-[46px] font-extrabold text-white tracking-[-0.03em] leading-[1.12]"
               style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif" }}
@@ -55,12 +48,12 @@ export default function BecomeDealerSection() {
                 <span>Become a Dealer</span>
                 <ArrowRight className="w-4 h-4 stroke-[2.2]" />
               </Link>
-              <a
-                href="#dealer-login"
+              <Link
+                to="/login"
                 className="text-xs font-semibold text-white/80 hover:text-white underline underline-offset-4 text-center sm:text-left py-1"
               >
                 Already a partner? Login
-              </a>
+              </Link>
             </div>
           </div>
 

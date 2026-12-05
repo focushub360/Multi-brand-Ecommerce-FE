@@ -21,7 +21,7 @@ import {
   FileText,
   Clock
 } from 'lucide-react';
-import { getStoredDealer, updateDealerPasswordChanged, clearStoredDealer } from '../utils/auth';
+import { getStoredDealer, setStoredDealer, updateDealerPasswordChanged, clearStoredDealer } from '../utils/auth';
 import { authApi, dealerApi } from '../services/apiClient';
 
 export default function ResetPasswordPage() {
@@ -53,6 +53,8 @@ export default function ResetPasswordPage() {
 
   // Global messages
   const [globalMessage, setGlobalMessage] = useState('');
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
 
   const dealerEmail = dealer?.email || location.state?.email || '';
 
@@ -225,6 +227,11 @@ export default function ResetPasswordPage() {
         if (pData) setDealerProfile(pData);
       } catch {}
 
+      const currentDealer = getStoredDealer();
+      if (currentDealer) {
+        setStoredDealer({ ...currentDealer, bankVerificationStatus: 'SUBMITTED' });
+      }
+
       setGlobalMessage('Bank settlement details recorded! Please review and verify your complete dealership profile.');
       setCurrentStep(3);
     } catch (err) {
@@ -239,8 +246,30 @@ export default function ResetPasswordPage() {
   };
 
   // Step 3: Confirm Profile and Enter Dealer Portal
-  const handleFinishOnboarding = () => {
-    navigate('/dealer/dashboard', { replace: true });
+  const handleFinishOnboarding = async () => {
+    if (isConfirming) return;
+    setConfirmError('');
+    setIsConfirming(true);
+    try {
+      await dealerApi.confirmOnboarding();
+      const currentDealer = getStoredDealer();
+      if (currentDealer) {
+        setStoredDealer({
+          ...currentDealer,
+          mustChangePassword: false,
+          bankVerificationStatus: currentDealer.bankVerificationStatus || 'SUBMITTED',
+          onboardingConfirmed: true
+        });
+      }
+      navigate('/dealer/dashboard', { replace: true });
+    } catch (err) {
+      setConfirmError(
+        err.response?.data?.message ||
+        err.message ||
+        'Unable to confirm onboarding details. Please try again.'
+      );
+      setIsConfirming(false);
+    }
   };
 
   const handleLogout = () => {
@@ -694,13 +723,21 @@ export default function ResetPasswordPage() {
                   </span>
                 </div>
 
+                {confirmError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>{confirmError}</span>
+                  </div>
+                )}
+
                 {/* Final Enter Portal Button */}
                 <button
                   type="button"
+                  disabled={isConfirming}
                   onClick={handleFinishOnboarding}
-                  className="w-full h-12 rounded-xl bg-[#012D1D] text-white text-sm sm:text-base font-black hover:bg-[#1B4332] active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+                  className="w-full h-12 rounded-xl bg-[#012D1D] text-white text-sm sm:text-base font-black hover:bg-[#1B4332] active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  <span>All Details Correct — Enter Dealer Portal</span>
+                  <span>{isConfirming ? 'Confirming Details...' : 'All Details Correct — Enter Dealer Portal'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>

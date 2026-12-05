@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   getAdminOrders,
   getAdminOrderKPIs,
@@ -16,10 +18,18 @@ import {
 } from 'lucide-react';
 
 export default function AdminOrdersPage() {
+  const [searchParams] = useSearchParams();
   const [orders, setOrders] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
+
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q !== null) setSearchQuery(q);
+  }, [searchParams]);
   const [statusFilter, setStatusFilter] = useState('All');
   const [dealerFilter, setDealerFilter] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Detail Modal & Action
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -71,10 +81,11 @@ export default function AdminOrdersPage() {
       const q = searchQuery.toLowerCase().trim();
       const matchSearch =
         !q ||
-        o.id.toLowerCase().includes(q) ||
-        (o.customer?.name && o.customer.name.toLowerCase().includes(q)) ||
-        (o.customer?.city && o.customer.city.toLowerCase().includes(q)) ||
-        o.dealerName.toLowerCase().includes(q);
+        String(o.id || '').toLowerCase().includes(q) ||
+        String(o.orderNumber || '').toLowerCase().includes(q) ||
+        String(o.customer?.name || o.customerName || '').toLowerCase().includes(q) ||
+        String(o.customer?.city || '').toLowerCase().includes(q) ||
+        String(o.dealerName || '').toLowerCase().includes(q);
 
       const matchStatus = statusFilter === 'All' || o.orderStatus === statusFilter;
       const matchDealer = dealerFilter === 'All' || o.dealerName === dealerFilter;
@@ -82,6 +93,15 @@ export default function AdminOrdersPage() {
       return matchSearch && matchStatus && matchDealer;
     });
   }, [orders, searchQuery, statusFilter, dealerFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, dealerFilter, pageSize]);
+
+  const paginatedOrders = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredOrders.slice(start, start + pageSize);
+  }, [filteredOrders, currentPage, pageSize]);
 
   const handleOpenDetail = (order) => {
     setSelectedOrder(order);
@@ -101,6 +121,13 @@ export default function AdminOrdersPage() {
       case 'placed':
         return 'bg-purple-50 text-purple-800 border-purple-300';
       case 'cancelled':
+        return 'bg-rose-50 text-rose-800 border-rose-300';
+      case 'return requested':
+        return 'bg-amber-50 text-amber-900 border-amber-300';
+      case 'return approved':
+      case 'return completed':
+        return 'bg-teal-50 text-teal-800 border-teal-300';
+      case 'return rejected':
         return 'bg-rose-50 text-rose-800 border-rose-300';
       default:
         return 'bg-neutral-100 text-neutral-800 border-neutral-200';
@@ -183,6 +210,10 @@ export default function AdminOrdersPage() {
               <option value="Shipped">Shipped</option>
               <option value="Delivered">Delivered</option>
               <option value="Cancelled">Cancelled</option>
+              <option value="Return Requested">Return Requested</option>
+              <option value="Return Approved">Return Approved</option>
+              <option value="Return Completed">Return Completed</option>
+              <option value="Return Rejected">Return Rejected</option>
             </select>
 
             <select
@@ -230,14 +261,14 @@ export default function AdminOrdersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#C1C8C2]/30">
-              {filteredOrders.length === 0 ? (
+              {paginatedOrders.length === 0 ? (
                 <tr>
                   <td colSpan="8" className="py-10 text-center text-[#717973]">
                     No orders found matching filter criteria.
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((ord) => (
+                paginatedOrders.map((ord) => (
                   <tr
                     key={ord.id}
                     onClick={() => handleOpenDetail(ord)}
@@ -302,6 +333,13 @@ export default function AdminOrdersPage() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          currentPage={currentPage}
+          totalItems={filteredOrders.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Order Details & Status Drawer */}

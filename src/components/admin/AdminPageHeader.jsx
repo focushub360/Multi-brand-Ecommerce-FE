@@ -1,33 +1,22 @@
 import React from 'react';
-import AdminBreadcrumb from './AdminBreadcrumb';
 
 export default function AdminPageHeader({
   title,
   subtitle,
-  badge,
-  actions,
-  breadcrumbs = []
+  actions
 }) {
   return (
-    <div className="flex flex-col gap-2 pb-2">
-      {breadcrumbs && breadcrumbs.length > 0 && (
-        <AdminBreadcrumb items={breadcrumbs} />
-      )}
-
+    <div className="flex flex-col gap-1.5 pb-3 border-b border-[#DDE3DE]">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-[#012D1D] tracking-tight font-heading">
-              {title}
-            </h1>
-            {badge && (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#AEEECB] text-[#0E5138] text-[11px] font-mono font-bold tracking-wide">
-                {badge}
-              </span>
-            )}
-          </div>
+          <h1
+            className="text-xl sm:text-2xl lg:text-[28px] font-semibold text-[#0F1F18] tracking-[-0.02em] leading-tight"
+            style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif" }}
+          >
+            {title}
+          </h1>
           {subtitle && (
-            <p className="text-xs sm:text-sm text-[#717973] font-medium leading-relaxed max-w-3xl">
+            <p className="text-xs sm:text-sm text-[#5A655E] font-normal leading-relaxed max-w-3xl">
               {subtitle}
             </p>
           )}
@@ -42,4 +31,3 @@ export default function AdminPageHeader({
     </div>
   );
 }
-

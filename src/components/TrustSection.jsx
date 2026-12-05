@@ -34,20 +34,12 @@ export default function TrustSection() {
   ];
 
   return (
-    <section className="w-full bg-[#F7F3EA] py-12 sm:py-16 md:py-20 border-b border-neutral-200/60">
+    <section className="w-full bg-white py-12 sm:py-16 md:py-20 border-b border-neutral-200/60">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16">
         {/* Section Header */}
         <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-12">
-          <div className="flex items-center justify-center gap-2 mb-1.5">
-            <span className="w-4 h-[2px] bg-[#0A3325] inline-block rounded-full" />
-            <span className="text-[10px] md:text-[10.5px] font-extrabold text-[#0A3325] tracking-[0.14em] uppercase">
-              THE GROVE PROMISE
-            </span>
-            <span className="w-4 h-[2px] bg-[#0A3325] inline-block rounded-full" />
-          </div>
-
           <h2 
-            className="text-[24px] sm:text-[30px] lg:text-[36px] font-extrabold text-neutral-900 tracking-[-0.025em] leading-tight"
+            className="text-[24px] sm:text-[32px] lg:text-[38px] font-extrabold text-neutral-900 tracking-[-0.025em] leading-tight"
             style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif" }}
           >
             Why Shop on GROVE?

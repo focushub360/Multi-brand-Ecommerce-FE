@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import { adminApi } from '../../services/apiClient';
 import {
   mapDealerForUI,
@@ -9,17 +11,25 @@ import {
   updateAdminDealer,
 } from '../../services/adminDealerService';
 import {
-  Store, Search, Download, CheckCircle2, Clock,
+  Store, Search, CheckCircle2, Clock,
   Building2, MapPin, FileText, CreditCard, Eye, X, UserCheck, Ban,
   Unlock, Lock, PackageCheck, AlertCircle
 } from 'lucide-react';
 
 export default function AdminDealersPage() {
+  const [searchParams] = useSearchParams();
   const [dealers, setDealers] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
+
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q !== null) setSearchQuery(q);
+  }, [searchParams]);
   const [statusFilter, setStatusFilter] = useState('All');
   const [tierFilter, setTierFilter] = useState('All');
   const [stateFilter, setStateFilter] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const [selectedDealer, setSelectedDealer] = useState(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -36,6 +46,10 @@ export default function AdminDealersPage() {
   const [isRejecting, setIsRejecting] = useState(false);
   const [rejectError, setRejectError] = useState('');
 
+  // Approve & Verify KYC Loading State
+  const [approvingDealerId, setApprovingDealerId] = useState(null);
+  const [verifyingDealerId, setVerifyingDealerId] = useState(null);
+
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -43,7 +57,7 @@ export default function AdminDealersPage() {
 
   const loadDealers = async () => {
     try {
-      const res = await adminApi.getDealers();
+      const res = await adminApi.getDealers({ limit: 500 });
       const raw = Array.isArray(res) ? res : res?.data || res?.dealers || [];
       if (Array.isArray(raw)) {
         const mapped = raw.map(mapDealerForUI);
@@ -97,6 +111,15 @@ export default function AdminDealersPage() {
     });
   }, [dealers, searchQuery, statusFilter, tierFilter, stateFilter]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, tierFilter, stateFilter, pageSize]);
+
+  const paginatedDealers = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredDealers.slice(start, start + pageSize);
+  }, [filteredDealers, currentPage, pageSize]);
+
   const refreshSelected = (list, id) => {
     const fresh = list.find((d) => d.id === id);
     if (fresh) setSelectedDealer(fresh);
@@ -148,8 +171,18 @@ export default function AdminDealersPage() {
     }
   };
 
+  const isDealerReadyForKycVerification = (dealer) =>
+    Boolean(
+      dealer &&
+      !dealer.mustChangePassword &&
+      dealer.bankVerificationStatus === 'SUBMITTED' &&
+      dealer.onboardingConfirmed
+    );
+
   const handleApproveKYC = async (id, e) => {
     if (e) e.stopPropagation();
+    if (approvingDealerId === id) return;
+    setApprovingDealerId(id);
     try {
       const result = await adminApi.approveDealer(id, { notes: 'Approved via Super Admin Review' });
       showToast(result?.message || 'Dealer application approved.');
@@ -157,11 +190,15 @@ export default function AdminDealersPage() {
       setIsDetailOpen(false);
     } catch (err) {
       showToast(err.message || 'Unable to approve dealer application.');
+    } finally {
+      setApprovingDealerId(null);
     }
   };
 
   const handleVerifyKYC = async (id, e) => {
     if (e) e.stopPropagation();
+    if (verifyingDealerId === id) return;
+    setVerifyingDealerId(id);
     try {
       await adminApi.verifyDealerKyc(id, { notes: 'KYC documents and bank settlement account approved by Super Admin' });
       showToast('Dealer KYC & bank settlement verified! Dealer is now officially verified.');
@@ -169,6 +206,8 @@ export default function AdminDealersPage() {
       setIsDetailOpen(false);
     } catch (err) {
       showToast(err.message || 'Unable to verify dealer KYC.');
+    } finally {
+      setVerifyingDealerId(null);
     }
   };
 
@@ -290,21 +329,6 @@ export default function AdminDealersPage() {
       <AdminPageHeader
         title="Dealer Management"
         subtitle="Verify, onboard, monitor, regulate, and configure commission tiers for authorized agricultural equipment and supply partners."
-        badge={`${totalCount} Registered Partners`}
-        breadcrumbs={[{ label: 'Dealers' }]}
-        actions={
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => showToast('Dealer directory CSV generated.')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#C1C8C2]/70 text-xs font-bold text-[#151D18] hover:bg-[#F3FCF3] hover:border-[#2C694E] transition-all shadow-2xs cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-[#717973]" />
-              <span>Export Directory</span>
-            </button>
-
-          </div>
-        }
       />
 
       {/* 1. Summary KPI Cards */}
@@ -519,7 +543,7 @@ export default function AdminDealersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#C1C8C2]/30">
-              {filteredDealers.length === 0 ? (
+              {paginatedDealers.length === 0 ? (
                 <tr>
                   <td colSpan="9" className="py-12 text-center text-[#717973]">
                     <div className="flex flex-col items-center justify-center gap-2">
@@ -541,7 +565,7 @@ export default function AdminDealersPage() {
                   </td>
                 </tr>
               ) : (
-                filteredDealers.map((dealer) => {
+                paginatedDealers.map((dealer) => {
                   return (
                     <tr
                       key={dealer.id}
@@ -656,48 +680,83 @@ export default function AdminDealersPage() {
                       <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           {/* Approve & Reject Buttons if pending */}
-                          {(dealer.status === 'Pending KYC' || dealer.rawStatus === 'PENDING_KYC') && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={(e) => handleVerifyKYC(dealer.id, e)}
-                                title="Verify bank settlement & approve KYC"
-                                className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
-                              >
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>Verify KYC</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => handleOpenRejectModal(dealer, e)}
-                                title="Reject dealer application"
-                                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors cursor-pointer"
-                              >
-                                Reject
-                              </button>
-                            </>
-                          )}
+                          {(dealer.status === 'Pending KYC' || dealer.rawStatus === 'PENDING_KYC') && (() => {
+                            const canVerify = isDealerReadyForKycVerification(dealer);
+                            const isVerifying = verifyingDealerId === dealer.id;
+                            return (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!canVerify || isVerifying}
+                                  onClick={(e) => handleVerifyKYC(dealer.id, e)}
+                                  title={
+                                    canVerify
+                                      ? 'Verify bank settlement & approve KYC'
+                                      : 'Dealer must update password, submit bank details, and confirm onboarding first'
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-colors flex items-center gap-1 shadow-2xs ${
+                                    !canVerify || isVerifying
+                                      ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed opacity-70'
+                                      : 'bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer'
+                                  }`}
+                                >
+                                  {isVerifying ? (
+                                    <>
+                                      <span className="w-3 h-3 border-2 border-neutral-400 border-t-neutral-700 rounded-full animate-spin" />
+                                      <span>Verifying...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      <span>Verify KYC</span>
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isVerifying}
+                                  onClick={(e) => handleOpenRejectModal(dealer, e)}
+                                  title="Reject dealer application"
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            );
+                          })()}
 
-                          {(dealer.status === 'Under Review' || dealer.rawStatus === 'PENDING') && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={(e) => handleApproveKYC(dealer.id, e)}
-                                title="Accept application and email temporary credentials"
-                                className="px-2.5 py-1 rounded-lg bg-[#012D1D] hover:bg-[#1B4332] text-white font-bold text-[11px] transition-colors cursor-pointer shadow-2xs"
-                              >
-                                Accept App
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => handleOpenRejectModal(dealer, e)}
-                                title="Reject application and email notification"
-                                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors cursor-pointer"
-                              >
-                                Reject
-                              </button>
-                            </>
-                          )}
+                          {(dealer.status === 'Under Review' || dealer.rawStatus === 'PENDING') && (() => {
+                            const isApproving = approvingDealerId === dealer.id;
+                            return (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isApproving}
+                                  onClick={(e) => handleApproveKYC(dealer.id, e)}
+                                  title="Accept application and email temporary credentials"
+                                  className="px-2.5 py-1 rounded-lg bg-[#012D1D] hover:bg-[#1B4332] text-white font-bold text-[11px] transition-colors cursor-pointer shadow-2xs flex items-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed"
+                                >
+                                  {isApproving ? (
+                                    <>
+                                      <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                      <span>Approving...</span>
+                                    </>
+                                  ) : (
+                                    <span>Accept App</span>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isApproving}
+                                  onClick={(e) => handleOpenRejectModal(dealer, e)}
+                                  title="Reject application and email notification"
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            );
+                          })()}
 
                           {/* Quick Inspect Button */}
                           <button
@@ -736,15 +795,19 @@ export default function AdminDealersPage() {
           </table>
         </div>
 
-        {/* Table Footer info */}
-        <div className="p-4 border-t border-[#C1C8C2]/40 bg-[#F8FAF8] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#717973] font-mono">
-          <span>Showing {filteredDealers.length} of {dealers.length} total dealer records</span>
-          <div className="flex items-center gap-3">
-            <span>Commission Range: 4.0% – 6.5%</span>
-            <span>•</span>
-            <span className="text-[#012D1D] font-bold">Direct RTGS / Razorpay Escrow Linked</span>
-          </div>
-        </div>
+        {/* Table Footer Pagination */}
+        <AdminPagination
+          currentPage={currentPage}
+          totalItems={filteredDealers.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+          rightExtra={
+            <span className="hidden lg:inline text-[#012D1D] font-bold">
+              • Direct RTGS / Razorpay Escrow Linked
+            </span>
+          }
+        />
       </div>
 
       {/* 4. MODAL A: Dealer Detail Slide-Over / Modal */}
@@ -804,20 +867,29 @@ export default function AdminDealersPage() {
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={handleOpenEditDetails} className="px-3 py-1.5 rounded-xl bg-white text-[#012D1D] border border-[#C1C8C2]/60 font-bold hover:bg-[#F3FCF3]">Edit Details</button>
                   <button type="button" onClick={() => handleResetCredentials(selectedDealer.id)} className="px-3 py-1.5 rounded-xl bg-white text-[#012D1D] border border-[#C1C8C2]/60 font-bold hover:bg-[#F3FCF3]">Reset Credentials</button>
-                  {/* Approve & Reject buttons if pending */}
-                  {(selectedDealer.status === 'Pending KYC' || selectedDealer.status === 'Under Review' || selectedDealer.status === 'PENDING') && (
+                  {/* Approve & Reject buttons if Under Review */}
+                  {(selectedDealer.status === 'Under Review' || selectedDealer.rawStatus === 'PENDING') && (
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        disabled={approvingDealerId === selectedDealer.id}
                         onClick={() => handleApproveKYC(selectedDealer.id)}
-                        className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold transition-all shadow-xs cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                       >
-                        ✓ Approve Application
+                        {approvingDealerId === selectedDealer.id ? (
+                          <>
+                            <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                            <span>Approving...</span>
+                          </>
+                        ) : (
+                          <span>✓ Approve Application</span>
+                        )}
                       </button>
                       <button
                         type="button"
+                        disabled={approvingDealerId === selectedDealer.id}
                         onClick={(e) => handleOpenRejectModal(selectedDealer, e)}
-                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold transition-all shadow-xs cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
                       >
                         ✕ Reject Application
                       </button>
@@ -1012,23 +1084,54 @@ export default function AdminDealersPage() {
                 Joined Platform: {selectedDealer.joinedDate}
               </span>
               <div className="flex items-center gap-2">
-                {(selectedDealer.status === 'Pending KYC' || selectedDealer.rawStatus === 'PENDING_KYC') && (
-                  <button
-                    type="button"
-                    onClick={(e) => handleVerifyKYC(selectedDealer.id, e)}
-                    className="px-4 py-2 rounded-xl bg-emerald-700 text-white font-bold text-xs hover:bg-emerald-800 transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Verify & Approve KYC</span>
-                  </button>
-                )}
+                {(selectedDealer.status === 'Pending KYC' || selectedDealer.rawStatus === 'PENDING_KYC') && (() => {
+                  const canVerify = isDealerReadyForKycVerification(selectedDealer);
+                  const isVerifying = verifyingDealerId === selectedDealer.id;
+                  return (
+                    <button
+                      type="button"
+                      disabled={!canVerify || isVerifying}
+                      onClick={(e) => handleVerifyKYC(selectedDealer.id, e)}
+                      title={
+                        canVerify
+                          ? 'Verify bank settlement & approve KYC'
+                          : 'Waiting for dealer to update password, submit bank details, and confirm onboarding'
+                      }
+                      className={`px-4 py-2 rounded-xl font-bold text-xs transition-all flex items-center gap-1.5 shadow-sm ${
+                        !canVerify || isVerifying
+                          ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed opacity-70'
+                          : 'bg-emerald-700 text-white hover:bg-emerald-800 cursor-pointer'
+                      }`}
+                    >
+                      {isVerifying ? (
+                        <>
+                          <span className="w-3.5 h-3.5 border-2 border-neutral-400 border-t-neutral-700 rounded-full animate-spin" />
+                          <span>Verifying KYC...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{canVerify ? 'Verify & Approve KYC' : 'Awaiting Dealer Confirmation'}</span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })()}
                 {(selectedDealer.status === 'Under Review' || selectedDealer.rawStatus === 'PENDING') && (
                   <button
                     type="button"
+                    disabled={approvingDealerId === selectedDealer.id}
                     onClick={(e) => handleApproveKYC(selectedDealer.id, e)}
-                    className="px-4 py-2 rounded-xl bg-[#012D1D] text-white font-bold text-xs hover:bg-[#1B4332] transition-all cursor-pointer shadow-sm"
+                    className="px-4 py-2 rounded-xl bg-[#012D1D] text-white font-bold text-xs hover:bg-[#1B4332] transition-all cursor-pointer shadow-sm flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <span>Accept Application</span>
+                    {approvingDealerId === selectedDealer.id ? (
+                      <>
+                        <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        <span>Approving...</span>
+                      </>
+                    ) : (
+                      <span>Accept Application</span>
+                    )}
                   </button>
                 )}
                 <button

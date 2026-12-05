@@ -14,21 +14,81 @@ const defaultApiBaseUrl = import.meta.env.DEV
 const rawBaseUrl = import.meta.env.VITE_API_URL || defaultApiBaseUrl;
 const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 
-// Unified token storage keys
+// Unified & role-scoped token storage keys
 export const TOKEN_STORAGE_KEY = 'grove_auth_token';
 export const REFRESH_TOKEN_STORAGE_KEY = 'grove_refresh_token';
+const ROLE_REFRESH_KEYS = {
+  admin: 'grove_admin_refresh_token',
+  dealer: 'grove_dealer_refresh_token',
+  customer: 'grove_customer_refresh_token'
+};
+
+function mapBackendRole(backendRole) {
+  if (backendRole === 'SUPER_ADMIN') return 'admin';
+  if (backendRole === 'DEALER') return 'dealer';
+  if (backendRole === 'USER') return 'customer';
+  return null;
+}
+
+function getRefreshToken(role) {
+  if (role && ROLE_REFRESH_KEYS[role]) {
+    const roleToken = localStorage.getItem(ROLE_REFRESH_KEYS[role]);
+    if (roleToken) return roleToken;
+  }
+  return localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+}
+
+function setRefreshToken(token, role = null) {
+  if (!token) return;
+  if (role && ROLE_REFRESH_KEYS[role]) {
+    localStorage.setItem(ROLE_REFRESH_KEYS[role], token);
+  } else {
+    localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, token);
+  }
+}
+
+function isAdminEndpoint(ep) {
+  return (
+    ep.includes('/admin') ||
+    ep.includes('/inventory/global') ||
+    ep.includes('/dealer-locations') ||
+    ep.includes('/payments') ||
+    (ep.includes('/settlements') && !ep.includes('/my-settlements'))
+  );
+}
+
+function isDealerEndpoint(ep) {
+  return (
+    !ep.includes('/admin') &&
+    (ep.includes('/dealer') ||
+      ep.includes('/inventory/my-inventory') ||
+      ep.includes('/settlements/my-settlements') ||
+      ep.includes('/analytics/dealer'))
+  );
+}
+
+function isCustomerEndpoint(ep) {
+  return (
+    ep.includes('/my-orders') ||
+    ep.includes('/cart') ||
+    ep.includes('/wishlist') ||
+    ep.includes('/addresses') ||
+    ep.includes('/orders/checkout') ||
+    ep.includes('/complaints/customer')
+  );
+}
 
 /**
  * Retrieves the currently active authorization token.
- * Checks primary token key, with fallbacks to role-specific storage keys.
+ * Checks role-specific storage keys first to prevent cross-role token collisions.
  */
 export function getAuthToken(targetEndpoint = '') {
   try {
     const ep = String(targetEndpoint || '').toLowerCase();
     const pathname = typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '';
 
-    // If endpoint or current page is admin-related, prioritize admin token
-    if (ep.includes('/admin') || (!ep.includes('/dealer') && !ep.includes('/my-orders') && pathname.startsWith('/admin'))) {
+    // 1. Admin endpoints or admin pages (when not explicitly dealer/customer endpoint)
+    if (isAdminEndpoint(ep) || (!isDealerEndpoint(ep) && !isCustomerEndpoint(ep) && pathname.startsWith('/admin'))) {
       const adminToken = localStorage.getItem('grove_admin_token');
       if (adminToken) return adminToken;
       const admin = localStorage.getItem('grove_admin_user');
@@ -38,8 +98,8 @@ export function getAuthToken(targetEndpoint = '') {
       }
     }
 
-    // Check admin endpoints before dealer endpoints because `/admin/dealers` matches both.
-    if (ep.includes('/dealer') || (!ep.includes('/admin') && !ep.includes('/my-orders') && pathname.startsWith('/dealer'))) {
+    // 2. Dealer endpoints or dealer pages
+    if (isDealerEndpoint(ep) || (!isAdminEndpoint(ep) && !isCustomerEndpoint(ep) && pathname.startsWith('/dealer'))) {
       const dealerToken = localStorage.getItem('grove_dealer_token');
       if (dealerToken) return dealerToken;
       const dealer = localStorage.getItem('grove_dealer_user');
@@ -49,8 +109,8 @@ export function getAuthToken(targetEndpoint = '') {
       }
     }
 
-    // If endpoint or current page is customer/cart/account, prioritize customer token
-    if (ep.includes('/my-orders') || ep.includes('/cart') || pathname.startsWith('/account')) {
+    // 3. Customer endpoints or customer account pages
+    if (isCustomerEndpoint(ep) || pathname.startsWith('/account')) {
       const customerToken = localStorage.getItem('grove_customer_token');
       if (customerToken) return customerToken;
       const customer = localStorage.getItem('grove_current_user');
@@ -105,13 +165,29 @@ export function setAuthToken(token, role = null) {
   }
 }
 
-export function clearAuthToken() {
+export function clearAuthToken(role = null) {
+  if (role === 'admin') {
+    ['grove_admin_token', 'grove_admin_refresh_token', 'grove_admin_user'].forEach((k) => localStorage.removeItem(k));
+    return;
+  }
+  if (role === 'dealer') {
+    ['grove_dealer_token', 'grove_dealer_refresh_token', 'grove_dealer_user'].forEach((k) => localStorage.removeItem(k));
+    return;
+  }
+  if (role === 'customer') {
+    ['grove_customer_token', 'grove_customer_refresh_token', 'grove_current_user'].forEach((k) => localStorage.removeItem(k));
+    return;
+  }
+
   [
     TOKEN_STORAGE_KEY,
     REFRESH_TOKEN_STORAGE_KEY,
     'grove_admin_token',
     'grove_dealer_token',
-    'grove_customer_token'
+    'grove_customer_token',
+    'grove_admin_refresh_token',
+    'grove_dealer_refresh_token',
+    'grove_customer_refresh_token'
   ].forEach(key => localStorage.removeItem(key));
 }
 
@@ -129,19 +205,24 @@ function buildQueryString(params = {}) {
   return str ? `?${str}` : '';
 }
 
-let refreshPromise = null;
+const refreshPromises = {
+  admin: null,
+  dealer: null,
+  customer: null,
+  default: null
+};
 
 function getAuthRole(targetEndpoint) {
   const endpoint = String(targetEndpoint || '').toLowerCase();
   const pathname = typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '';
 
-  if (endpoint.includes('/admin') || pathname.startsWith('/admin')) return 'admin';
-  if (endpoint.includes('/dealer') || pathname.startsWith('/dealer')) return 'dealer';
-  if (
-    endpoint.includes('/my-orders') ||
-    endpoint.includes('/cart') ||
-    pathname.startsWith('/account')
-  ) {
+  if (isAdminEndpoint(endpoint) || (!isDealerEndpoint(endpoint) && !isCustomerEndpoint(endpoint) && pathname.startsWith('/admin'))) {
+    return 'admin';
+  }
+  if (isDealerEndpoint(endpoint) || (!isAdminEndpoint(endpoint) && !isCustomerEndpoint(endpoint) && pathname.startsWith('/dealer'))) {
+    return 'dealer';
+  }
+  if (isCustomerEndpoint(endpoint) || pathname.startsWith('/account')) {
     return 'customer';
   }
 
@@ -169,11 +250,14 @@ function updateStoredSessionToken(role, token) {
 }
 
 async function refreshAccessToken(endpoint, failedToken) {
+  const authRole = getAuthRole(endpoint);
+  const lockKey = `grove-auth-refresh-${authRole || 'default'}`;
+
   const refreshUnderLock = async () => {
     const currentToken = getAuthToken(endpoint);
     if (currentToken && currentToken !== failedToken) return currentToken;
 
-    const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+    const storedRefreshToken = getRefreshToken(authRole);
     const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh-token`, {
       method: 'POST',
       headers: {
@@ -196,19 +280,18 @@ async function refreshAccessToken(endpoint, failedToken) {
       throw new Error('No access token returned');
     }
 
-    const authRole = getAuthRole(endpoint);
     setAuthToken(newAccessToken, authRole);
     updateStoredSessionToken(authRole, newAccessToken);
 
     if (refreshJson?.data?.refreshToken) {
-      localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshJson.data.refreshToken);
+      setRefreshToken(refreshJson.data.refreshToken, authRole);
     }
 
     return newAccessToken;
   };
 
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-    return navigator.locks.request('grove-auth-refresh', refreshUnderLock);
+    return navigator.locks.request(lockKey, refreshUnderLock);
   }
 
   return refreshUnderLock();
@@ -261,12 +344,6 @@ async function request(endpoint, options = {}) {
   try {
     const res = await fetch(url, config);
 
-    console.log('GROVE API REQUEST:', {
-      url,
-      method: config.method,
-      status: res.status
-    });
-
     // Handle empty response
     if (res.status === 204) {
       return { success: true };
@@ -281,12 +358,16 @@ async function request(endpoint, options = {}) {
       !endpoint.includes('/auth/login') &&
       !endpoint.includes('/auth/refresh-token')
     ) {
+      const authRole = getAuthRole(endpoint);
+      const roleKey = authRole || 'default';
       try {
-        if (!refreshPromise) {
-          refreshPromise = refreshAccessToken(endpoint, token);
+        if (!refreshPromises[roleKey]) {
+          refreshPromises[roleKey] = refreshAccessToken(endpoint, token).finally(() => {
+            refreshPromises[roleKey] = null;
+          });
         }
 
-        const freshToken = await refreshPromise;
+        const freshToken = await refreshPromises[roleKey];
 
         return await request(endpoint, {
           ...fetchOptions,
@@ -299,18 +380,25 @@ async function request(endpoint, options = {}) {
       } catch (refreshError) {
         console.error('GROVE TOKEN REFRESH ERROR:', refreshError);
 
-        clearAuthToken();
-        ['grove_current_user', 'grove_dealer_user', 'grove_admin_user']
-          .forEach((key) => localStorage.removeItem(key));
-
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('grove_auth_changed'));
-          window.dispatchEvent(new Event('grove_admin_auth_changed'));
+        if (authRole) {
+          clearAuthToken(authRole);
+          if (typeof window !== 'undefined') {
+            if (authRole === 'admin') window.dispatchEvent(new Event('grove_admin_auth_changed'));
+            else if (authRole === 'dealer') window.dispatchEvent(new Event('grove_dealer_auth_changed'));
+            else window.dispatchEvent(new Event('grove_auth_changed'));
+          }
+        } else {
+          clearAuthToken();
+          ['grove_current_user', 'grove_dealer_user', 'grove_admin_user']
+            .forEach((key) => localStorage.removeItem(key));
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('grove_auth_changed'));
+            window.dispatchEvent(new Event('grove_dealer_auth_changed'));
+            window.dispatchEvent(new Event('grove_admin_auth_changed'));
+          }
         }
 
         throw refreshError;
-      } finally {
-        refreshPromise = null;
       }
     }
 
@@ -319,12 +407,12 @@ async function request(endpoint, options = {}) {
 
     // Handle API errors
     if (!res.ok) {
-      console.error('GROVE API ERROR:', {
-        url,
-        method: config.method,
-        status: res.status,
-        response: data
-      });
+      if (import.meta.env.DEV) {
+        console.error('GROVE API ERROR:', {
+          method: config.method,
+          status: res.status
+        });
+      }
 
       const message =
         data?.message ||
@@ -339,7 +427,6 @@ async function request(endpoint, options = {}) {
       error.status = res.status;
       error.code = data?.code;
       error.data = data;
-      error.url = url;
       error.method = config.method;
 
       throw error;
@@ -347,12 +434,13 @@ async function request(endpoint, options = {}) {
 
     return data;
   } catch (error) {
-    console.error('GROVE REQUEST FAILED:', {
-      url,
-      method: config.method,
-      status: error.status,
-      message: error.message
-    });
+    if (import.meta.env.DEV) {
+      console.error('GROVE REQUEST FAILED:', {
+        method: config.method,
+        status: error.status,
+        message: error.message
+      });
+    }
 
     throw error;
   }
@@ -420,22 +508,24 @@ export const apiClient = {
 export const authApi = {
   login: async (email, password) => {
     const res = await apiClient.post('/auth/login', { email, password });
+    const role = mapBackendRole(res?.data?.user?.role);
     if (res?.data?.accessToken) {
-      setAuthToken(res.data.accessToken);
+      setAuthToken(res.data.accessToken, role);
     }
     if (res?.data?.refreshToken) {
-      localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, res.data.refreshToken);
+      setRefreshToken(res.data.refreshToken, role);
     }
     return res.data;
   },
 
   register: async (userData) => {
     const res = await apiClient.post('/auth/register', userData);
+    const role = mapBackendRole(res?.data?.user?.role) || 'customer';
     if (res?.data?.accessToken) {
-      setAuthToken(res.data.accessToken);
+      setAuthToken(res.data.accessToken, role);
     }
     if (res?.data?.refreshToken) {
-      localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, res.data.refreshToken);
+      setRefreshToken(res.data.refreshToken, role);
     }
     return res.data;
   },
@@ -536,12 +626,7 @@ export const categoriesApi = {
     return res.data;
   },
 
-  // Admin category management
-  create: async (categoryData) => {
-    const res = await apiClient.post('/categories', categoryData);
-    return res.data;
-  },
-
+  // Admin built-in category governance (edit, activate/deactivate, add/edit subcategories)
   update: async (id, updateData) => {
     const res = await apiClient.put(
       `/categories/${id}`,
@@ -550,14 +635,17 @@ export const categoriesApi = {
     return res.data;
   },
 
-  delete: async (id) => {
-    const res = await apiClient.delete(`/categories/${id}`);
-    return res.data;
-  },
-
   addSubcategory: async (id, subcategory) => {
     const res = await apiClient.post(
       `/categories/${id}/subcategories`,
+      subcategory
+    );
+    return res.data;
+  },
+
+  updateSubcategory: async (id, subId, subcategory) => {
+    const res = await apiClient.put(
+      `/categories/${encodeURIComponent(id)}/subcategories/${encodeURIComponent(subId)}`,
       subcategory
     );
     return res.data;
@@ -586,6 +674,16 @@ export const ordersApi = {
 
   cancelOrder: async (orderId, reason = 'Customer request') => {
     const res = await apiClient.post(`/orders/my-orders/${orderId}/cancel`, { reason });
+    return res.data;
+  },
+
+  requestReturn: async (orderId, { productId, requestedAction, reason, comments = '' }) => {
+    const res = await apiClient.post(`/orders/my-orders/${orderId}/return`, {
+      productId,
+      ...(requestedAction ? { requestedAction } : {}),
+      reason,
+      comments
+    });
     return res.data;
   },
 
@@ -734,6 +832,11 @@ export const dealerApi = {
     return res.data;
   },
 
+  recordSync: async (target = 'all') => {
+    const res = await apiClient.post('/dealers/sync', { target });
+    return res.data;
+  },
+
   updateStoreSettings: async (settings) => {
     const res = await apiClient.put('/dealers/store-settings', settings);
     return res.data;
@@ -746,6 +849,11 @@ export const dealerApi = {
 
   submitOnboardingBankDetails: async (bankData) => {
     const res = await apiClient.put('/dealers/onboarding/bank-details', bankData);
+    return res.data;
+  },
+
+  confirmOnboarding: async () => {
+    const res = await apiClient.post('/dealers/onboarding/confirm');
     return res.data;
   },
 
@@ -797,6 +905,11 @@ export const dealerApi = {
   markDealerNotificationRead: async (id) => {
     const res = await apiClient.patch(`/complaints/dealer/notifications/${id}/read`);
     return res.data;
+  },
+
+  markAllDealerNotificationsRead: async () => {
+    const res = await apiClient.patch('/complaints/dealer/notifications/mark-all-read');
+    return res.data;
   }
 };
 
@@ -830,8 +943,8 @@ export const adminApi = {
     return res.data;
   },
 
-  getDealers: async () => {
-    const res = await apiClient.get('/admin/dealers');
+  getDealers: async (params = {}) => {
+    const res = await apiClient.get('/admin/dealers', params);
     return res.data;
   },
 
@@ -981,6 +1094,87 @@ getUserById: async (id) => {
   },
 };
 
+/**
+ * Product Reviews, Ratings, Likes & Replies API
+ */
+export const reviewsApi = {
+  getByProduct: async (productId) => {
+    const res = await apiClient.get(`/reviews/product/${encodeURIComponent(productId)}`);
+    return res.data;
+  },
 
+  getByOrder: async (orderNumber) => {
+    const res = await apiClient.get(`/reviews/my-order/${encodeURIComponent(orderNumber)}`);
+    return res.data;
+  },
+
+  create: async (payload) => {
+    const res = await apiClient.post('/reviews', payload);
+    return res.data;
+  },
+
+  update: async (reviewId, payload) => {
+    const res = await apiClient.patch(`/reviews/${encodeURIComponent(reviewId)}`, payload);
+    return res.data;
+  },
+
+  remove: async (reviewId) => {
+    const res = await apiClient.delete(`/reviews/${encodeURIComponent(reviewId)}`);
+    return res.data;
+  },
+
+  toggleLike: async (reviewId) => {
+    const res = await apiClient.post(`/reviews/${encodeURIComponent(reviewId)}/like`, {});
+    return res.data;
+  },
+
+  addReply: async (reviewId, comment) => {
+    const res = await apiClient.post(`/reviews/${encodeURIComponent(reviewId)}/replies`, { comment });
+    return res.data;
+  },
+
+  getDealerReviews: async () => {
+    const res = await apiClient.get('/reviews/dealer');
+    return res.data;
+  },
+
+  getAdminReviews: async () => {
+    const res = await apiClient.get('/reviews/admin');
+    return res.data;
+  },
+
+  requestDelete: async (reviewId, reason = '') => {
+    const res = await apiClient.post(`/reviews/${encodeURIComponent(reviewId)}/request-delete`, { reason });
+    return res.data;
+  },
+
+  requestDeleteReply: async (reviewId, replyId, reason = '') => {
+    const res = await apiClient.post(
+      `/reviews/${encodeURIComponent(reviewId)}/replies/${encodeURIComponent(replyId)}/request-delete`,
+      { reason }
+    );
+    return res.data;
+  },
+
+  deleteReply: async (reviewId, replyId) => {
+    const res = await apiClient.delete(
+      `/reviews/${encodeURIComponent(reviewId)}/replies/${encodeURIComponent(replyId)}`
+    );
+    return res.data;
+  },
+
+  rejectDelete: async (reviewId) => {
+    const res = await apiClient.post(`/reviews/${encodeURIComponent(reviewId)}/reject-delete`, {});
+    return res.data;
+  },
+
+  rejectDeleteReply: async (reviewId, replyId) => {
+    const res = await apiClient.post(
+      `/reviews/${encodeURIComponent(reviewId)}/replies/${encodeURIComponent(replyId)}/reject-delete`,
+      {}
+    );
+    return res.data;
+  }
+};
 
 export default apiClient;

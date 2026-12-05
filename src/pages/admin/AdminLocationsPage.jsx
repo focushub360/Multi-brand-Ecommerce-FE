@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import AdminPagination from '../../components/admin/AdminPagination';
 import {
   getAdminLocations,
   createAdminLocation,
@@ -25,6 +26,8 @@ export default function AdminLocationsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [stateFilter, setStateFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modals
   const [isAddEditOpen, setIsAddEditOpen] = useState(false);
@@ -89,6 +92,15 @@ export default function AdminLocationsPage() {
       return matchSearch && matchState && matchType;
     });
   }, [locations, searchQuery, stateFilter, typeFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, stateFilter, typeFilter, pageSize]);
+
+  const paginatedLocations = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredLocations.slice(start, start + pageSize);
+  }, [filteredLocations, currentPage, pageSize]);
 
   const handleOpenAdd = () => {
     const firstDealer = getAdminDealers().find((dealer) => dealer.status === 'Active');
@@ -278,7 +290,7 @@ export default function AdminLocationsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#C1C8C2]/30">
-              {filteredLocations.map((loc) => (
+              {paginatedLocations.map((loc) => (
                 <tr key={loc.id} className="hover:bg-[#F8FAF8] transition-colors">
                   <td className="py-3 px-4">
                     <span className="font-mono font-bold text-[#012D1D] block">{loc.hubCode}</span>
@@ -337,6 +349,13 @@ export default function AdminLocationsPage() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          currentPage={currentPage}
+          totalItems={filteredLocations.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Add / Edit Location Modal */}

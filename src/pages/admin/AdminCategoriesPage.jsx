@@ -1,14 +1,12 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 
 import {
   getAdminCategories,
-  createAdminCategory,
   updateAdminCategory,
-  deleteAdminCategory,
   addSubcategory,
+  updateSubcategory,
   syncAdminDataFromApi,
   fetchAdminCategoriesFromApi
 } from '../../services/adminService';
@@ -22,9 +20,8 @@ import {
   ChevronRight,
   Tag,
   Pencil,
-  Trash2,
   Power,
-  Image as ImageIcon,
+  Upload,
   Sprout,
   Smartphone,
   Cog,
@@ -89,23 +86,39 @@ function renderCategoryIcon(iconName, className = 'w-4 h-4 text-[#0E5138]') {
   return <IconComp className={className} />;
 }
 
-// Initial category form
-const initialCategoryForm = {
+const generateSlug = (val = '') =>
+  String(val)
+    .toLowerCase()
+    .trim()
+    .replace(/ & /g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '');
+
+const getErrorMessage = (error, fallback) => {
+  if (error?.data?.errors?.length) {
+    return error.data.errors.map((e) => e.message || String(e)).join(', ');
+  }
+  return error?.message || fallback;
+};
+
+const initialEditCategoryForm = {
+  id: '',
   name: '',
   slug: '',
   description: '',
   image: '',
-  images: [],
   icon: 'Layers',
   commissionRate: 5,
-  status: 'Active',
-  subcategories: []
+  status: 'Active'
 };
 
-// Initial subcategory form
 const initialSubcategoryForm = {
+  subId: '',
   name: '',
-  slug: ''
+  slug: '',
+  description: '',
+  image: '',
+  status: 'Active'
 };
 
 export default function AdminCategoriesPage() {
@@ -116,299 +129,181 @@ export default function AdminCategoriesPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Modal states
-  const [isCatModalOpen, setIsCatModalOpen] = useState(false);
+  const [isEditCatModalOpen, setIsEditCatModalOpen] = useState(false);
   const [isSubModalOpen, setIsSubModalOpen] = useState(false);
-
+  const [isEditingSub, setIsEditingSub] = useState(false);
   const [targetCatId, setTargetCatId] = useState(null);
 
   // Form states
-  const [catForm, setCatForm] = useState(initialCategoryForm);
+  const [catForm, setCatForm] = useState(initialEditCategoryForm);
   const [subForm, setSubForm] = useState(initialSubcategoryForm);
-  const [subInput, setSubInput] = useState('');
 
-  // Add subcategory chip inside category modal
-  const handleAddSubcategoryChip = (e) => {
-    if (e) e.preventDefault();
-    const val = subInput.trim();
-    if (!val) return;
-    if (catForm.subcategories.some((s) => s.name.toLowerCase() === val.toLowerCase())) {
-      showToast('Subcategory already added.');
-      return;
-    }
-    const slug = generateSlug(val);
-    setCatForm((prev) => ({
-      ...prev,
-      subcategories: [...prev.subcategories, { name: val, slug }]
-    }));
-    setSubInput('');
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), 3500);
   };
 
-  // Remove subcategory chip
-  const handleRemoveSubcategoryChip = (indexToRemove) => {
-    setCatForm((prev) => ({
-      ...prev,
-      subcategories: prev.subcategories.filter((_, idx) => idx !== indexToRemove)
-    }));
-  };
-
-  // Generate URL-friendly slug
-  const generateSlug = (value = '') => {
-    return value
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-  };
-
-  // Show toast message
-  const showToast = (message) => {
-    setToastMessage(message);
-
-    setTimeout(() => {
-      setToastMessage('');
-    }, 3000);
-  };
-
-  // Get error message from API
-  const getErrorMessage = (error, fallback) => {
-    return (
-      error?.response?.data?.message ||
-      error?.message ||
-      fallback
-    );
-  };
-
-  // Load categories directly from backend MongoDB
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    setIsLoading(true);
     try {
-      const categoryList = await fetchAdminCategoriesFromApi();
-      setCategories(categoryList);
-      return categoryList;
-    } catch (error) {
-      console.error('Admin category loading error:', error);
-      const fallback = getAdminCategories();
-      setCategories(fallback);
-      return fallback;
+      const fresh = await fetchAdminCategoriesFromApi();
+      setCategories(Array.isArray(fresh) ? fresh : getAdminCategories());
+    } catch {
+      setCategories(getAdminCategories());
+    } finally {
+      setIsLoading(false);
     }
-  };
-
-
-  // Initial page loading
-  useEffect(() => {
-    document.title = 'Category Management | GROVE Admin';
-    window.scrollTo(0, 0);
-
-    const initializePage = async () => {
-      setIsLoading(true);
-
-      try {
-        await syncAdminDataFromApi();
-
-        const categoryList = await loadData();
-
-        if (categoryList.length > 0) {
-          setExpandedCat(categoryList[0].id);
-        }
-      } catch (error) {
-        showToast(getErrorMessage(error, 'Unable to sync categories.'));
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    initializePage();
   }, []);
 
-  // Open category modal
-  const openCategoryModal = () => {
-    setCatForm({ ...initialCategoryForm });
-    setIsCatModalOpen(true);
-  };
+  useEffect(() => {
+    document.title = 'Category Governance | GROVE Admin';
+    window.scrollTo(0, 0);
+    setCategories(getAdminCategories());
+    syncAdminDataFromApi()
+      .then(() => {
+        setCategories(getAdminCategories());
+      })
+      .catch(() => {})
+      .finally(() => setIsLoading(false));
+  }, []);
 
-  // Close category modal
-  const closeCategoryModal = () => {
-    if (isSubmitting) return;
-
-    setIsCatModalOpen(false);
-    setCatForm({ ...initialCategoryForm });
-    setSubInput('');
-  };
-
-  // Handle category creation
-  const handleCreateCategory = async (e) => {
-    e.preventDefault();
-
-    if (!catForm.name.trim()) {
-      showToast('Category name is required.');
-      return;
-    }
-
-    if (!catForm.slug.trim()) {
-      showToast('Category slug is required.');
-      return;
-    }
-
-    if (!catForm.image.trim()) {
-      showToast('Category image URL is required.');
-      return;
-    }
-
-    const allImages = [
-      catForm.image.trim(),
-      ...(catForm.images || []).filter((u) => Boolean(u && u.trim()))
-    ].filter((v, i, a) => a.indexOf(v) === i);
-
-    const payload = {
-      name: catForm.name.trim(),
-      slug: generateSlug(catForm.slug || catForm.name),
-      description: catForm.description.trim(),
-      image: catForm.image.trim(),
-      images: allImages,
-      icon: catForm.icon.trim() || 'Layers',
-      commissionRate: Number(catForm.commissionRate) || 0,
-      status: catForm.status || 'Active',
-      subcategories: catForm.subcategories || []
-    };
-
-    try {
-      setIsSubmitting(true);
-
-      await createAdminCategory(payload);
-
-      await loadData();
-
-      setIsCatModalOpen(false);
-      setCatForm({ ...initialCategoryForm });
-      setSubInput('');
-
-      showToast('Category created successfully.');
-    } catch (error) {
-      showToast(
-        getErrorMessage(error, 'Unable to create category.')
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Handle subcategory creation
-  const handleCreateSubcategory = async (e) => {
-    e.preventDefault();
-
-    if (!subForm.name.trim() || !targetCatId) {
-      showToast('Subcategory name is required.');
-      return;
-    }
-
-    const payload = {
-      name: subForm.name.trim(),
-      slug: generateSlug(subForm.slug || subForm.name)
-    };
-
-    try {
-      setIsSubmitting(true);
-
-      await addSubcategory(targetCatId, payload);
-
-      await loadData();
-
-      setIsSubModalOpen(false);
-      setSubForm({ ...initialSubcategoryForm });
-      setTargetCatId(null);
-
-      showToast('Subcategory added successfully.');
-    } catch (error) {
-      showToast(
-        getErrorMessage(error, 'Unable to add subcategory.')
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Delete category
-  const handleDeleteCategory = async (id, e) => {
+  // Open Edit Built-In Primary Category modal
+  const handleOpenEditCategory = (category, e) => {
     if (e) e.stopPropagation();
-
-    if (!id) {
-      showToast('Category ID is missing.');
-      return;
-    }
-
-    const confirmed = window.confirm(
-      'Are you sure you want to delete this category?'
-    );
-
-    if (!confirmed) return;
-
-    try {
-      await deleteAdminCategory(id);
-
-      await loadData();
-
-      showToast('Category deleted successfully.');
-    } catch (error) {
-      showToast(
-        getErrorMessage(error, 'Unable to delete category.')
-      );
-    }
+    setCatForm({
+      id: category.id,
+      name: category.name || '',
+      slug: category.slug || '',
+      description: category.description || '',
+      image: category.image || '',
+      icon: category.icon || 'Layers',
+      commissionRate: Number(category.commissionRate ?? 5),
+      status: category.status || 'Active'
+    });
+    setIsEditCatModalOpen(true);
   };
 
-  // Edit category name
-  const handleEditCategory = async (category, e) => {
-    e.stopPropagation();
+  // Device image upload for Category or Subcategory Picture
+  const handleDeviceImageUpload = (e, target = 'category') => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select a valid image file (PNG, JPG, WEBP).');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Image must be under 2 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        if (target === 'subcategory') {
+          setSubForm((prev) => ({ ...prev, image: reader.result }));
+        } else {
+          setCatForm((prev) => ({ ...prev, image: reader.result }));
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
-    const name = window
-      .prompt('Update category name:', category.name)
-      ?.trim();
-
-    if (!name || name === category.name) return;
-
+  // Save edited built-in category
+  const handleSaveCategory = async (e) => {
+    e.preventDefault();
+    if (!catForm.id || !catForm.name.trim()) return;
+    setIsSubmitting(true);
     try {
-      await updateAdminCategory(category.id, {
-        name,
-        slug: generateSlug(name)
+      await updateAdminCategory(catForm.id, {
+        name: catForm.name.trim(),
+        slug: generateSlug(catForm.slug || catForm.name),
+        description: catForm.description.trim(),
+        image: catForm.image.trim(),
+        images: catForm.image.trim() ? [catForm.image.trim()] : [],
+        icon: catForm.icon || 'Layers',
+        commissionRate: Number(catForm.commissionRate ?? 5),
+        status: catForm.status || 'Active'
       });
-
       await loadData();
-
-      showToast('Category updated successfully.');
+      setIsEditCatModalOpen(false);
+      showToast('Primary category updated successfully.');
     } catch (error) {
-      showToast(
-        getErrorMessage(error, 'Unable to update category.')
-      );
+      showToast(getErrorMessage(error, 'Unable to update category.'));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   // Activate or deactivate category
   const handleToggleCategory = async (category, e) => {
     e.stopPropagation();
-
-    const newStatus =
-      category.status === 'Inactive' ? 'Active' : 'Inactive';
-
+    const newStatus = category.status === 'Inactive' ? 'Active' : 'Inactive';
     try {
-      await updateAdminCategory(category.id, {
-        status: newStatus
-      });
-
+      await updateAdminCategory(category.id, { status: newStatus });
       await loadData();
-
       showToast(`Category ${newStatus.toLowerCase()} successfully.`);
     } catch (error) {
-      showToast(
-        getErrorMessage(error, 'Unable to update category status.')
-      );
+      showToast(getErrorMessage(error, 'Unable to update category status.'));
     }
   };
 
-  // Open subcategory modal
-  const openSubcategoryModal = (categoryId, e) => {
+  // Open Add Subcategory modal
+  const openAddSubcategoryModal = (categoryId, e) => {
     e.stopPropagation();
-
+    setIsEditingSub(false);
     setTargetCatId(categoryId);
     setSubForm({ ...initialSubcategoryForm });
     setIsSubModalOpen(true);
+  };
+
+  // Open Edit Subcategory modal
+  const openEditSubcategoryModal = (categoryId, sub, e) => {
+    e.stopPropagation();
+    setIsEditingSub(true);
+    setTargetCatId(categoryId);
+    setSubForm({
+      subId: sub._id || sub.id || sub.slug,
+      name: sub.name || '',
+      slug: sub.slug || '',
+      description: sub.description || '',
+      image: sub.image || '',
+      status: sub.status || 'Active'
+    });
+    setIsSubModalOpen(true);
+  };
+
+  // Save Add or Edit Subcategory
+  const handleSaveSubcategory = async (e) => {
+    e.preventDefault();
+    if (!targetCatId || !subForm.name.trim()) return;
+    setIsSubmitting(true);
+    try {
+      if (isEditingSub && subForm.subId) {
+        await updateSubcategory(targetCatId, subForm.subId, {
+          name: subForm.name.trim(),
+          slug: generateSlug(subForm.slug || subForm.name),
+          description: subForm.description.trim(),
+          image: subForm.image.trim(),
+          status: subForm.status || 'Active'
+        });
+        showToast('Subcategory updated successfully.');
+      } else {
+        await addSubcategory(targetCatId, {
+          name: subForm.name.trim(),
+          slug: generateSlug(subForm.slug || subForm.name),
+          description: subForm.description.trim(),
+          image: subForm.image.trim()
+        });
+        showToast('Subcategory added successfully.');
+      }
+      await loadData();
+      setIsSubModalOpen(false);
+      setExpandedCat(targetCatId);
+    } catch (error) {
+      showToast(getErrorMessage(error, 'Unable to save subcategory.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -421,22 +316,12 @@ export default function AdminCategoriesPage() {
         </div>
       )}
 
-      {/* Page header */}
+      {/* Page header (No Create Primary Category button — built-in categories are edit-only) */}
       <AdminPageHeader
         title="Category Taxonomy Management"
-        subtitle="Manage categories, subcategories, commission rates, and category status."
-        badge={`${categories.length} Primary Categories`}
+        subtitle="Edit built-in primary categories, pictures, subcategories, and activation status."
+        badge={`${categories.length} Built-In Categories`}
         breadcrumbs={[{ label: 'Categories' }]}
-        actions={
-          <button
-            type="button"
-            onClick={openCategoryModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold transition-all"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#AEEECB]" />
-            <span>New Primary Category</span>
-          </button>
-        }
       />
 
       {/* Category list */}
@@ -448,11 +333,9 @@ export default function AdminCategoriesPage() {
         ) : categories.length === 0 ? (
           <div className="bg-white rounded-3xl border p-8 text-center">
             <Layers className="w-10 h-10 mx-auto mb-3 text-gray-400" />
-            <h3 className="font-bold text-[#012D1D]">
-              No categories found
-            </h3>
+            <h3 className="font-bold text-[#012D1D]">No built-in categories found</h3>
             <p className="text-sm text-gray-500 mt-1">
-              Create your first category to get started.
+              Built-in marketplace categories will appear here once seeded.
             </p>
           </div>
         ) : (
@@ -466,9 +349,7 @@ export default function AdminCategoriesPage() {
               >
                 {/* Category header */}
                 <div
-                  onClick={() =>
-                    setExpandedCat(isExpanded ? null : cat.id)
-                  }
+                  onClick={() => setExpandedCat(isExpanded ? null : cat.id)}
                   className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer hover:bg-[#F8FAF8]"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -489,7 +370,10 @@ export default function AdminCategoriesPage() {
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <div className="w-6 h-6 rounded-lg bg-[#E8F5E9] flex items-center justify-center shrink-0" title={`Icon: ${cat.icon || 'Layers'}`}>
+                        <div
+                          className="w-6 h-6 rounded-lg bg-[#E8F5E9] flex items-center justify-center shrink-0"
+                          title={`Icon: ${cat.icon || 'Layers'}`}
+                        >
                           {renderCategoryIcon(cat.icon, 'w-3.5 h-3.5 text-[#0E5138]')}
                         </div>
 
@@ -534,8 +418,8 @@ export default function AdminCategoriesPage() {
 
                     <button
                       type="button"
-                      onClick={(e) => openSubcategoryModal(cat.id, e)}
-                      className="px-2.5 py-1.5 rounded-xl bg-white border text-xs font-bold text-[#012D1D] hover:bg-[#F3FCF3] flex items-center gap-1"
+                      onClick={(e) => openAddSubcategoryModal(cat.id, e)}
+                      className="px-2.5 py-1.5 rounded-xl bg-white border text-xs font-bold text-[#012D1D] hover:bg-[#F3FCF3] flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                       Add Subcategory
@@ -543,9 +427,9 @@ export default function AdminCategoriesPage() {
 
                     <button
                       type="button"
-                      title="Edit category name"
-                      onClick={(e) => handleEditCategory(cat, e)}
-                      className="p-2 rounded-lg border hover:bg-[#F3FCF3]"
+                      title="Edit category name, picture & details"
+                      onClick={(e) => handleOpenEditCategory(cat, e)}
+                      className="p-2 rounded-lg border hover:bg-[#F3FCF3] cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -558,18 +442,13 @@ export default function AdminCategoriesPage() {
                           : 'Deactivate category'
                       }
                       onClick={(e) => handleToggleCategory(cat, e)}
-                      className="p-2 rounded-lg border hover:bg-[#F3FCF3]"
+                      className={`p-2 rounded-lg border cursor-pointer ${
+                        cat.status === 'Inactive'
+                          ? 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                          : 'hover:bg-[#F3FCF3] text-[#012D1D]'
+                      }`}
                     >
                       <Power className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      title="Delete category"
-                      onClick={(e) => handleDeleteCategory(cat.id, e)}
-                      className="p-2 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
 
                     {isExpanded ? (
@@ -595,21 +474,49 @@ export default function AdminCategoriesPage() {
                             className="p-3.5 rounded-2xl bg-white border border-[#C1C8C2]/40 flex items-center justify-between gap-2"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <Tag className="w-4 h-4 text-[#2C694E] shrink-0" />
+                              {sub.image ? (
+                                <img
+                                  src={sub.image}
+                                  alt={sub.name}
+                                  className="w-8 h-8 rounded-lg object-cover border border-gray-200 shrink-0"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
+                                />
+                              ) : (
+                                <Tag className="w-4 h-4 text-[#2C694E] shrink-0" />
+                              )}
 
                               <div className="min-w-0">
-                                <span className="font-bold text-xs text-[#151D18] block">
-                                  {sub.name}
-                                </span>
-                                <span className="text-[10px] text-[#717973]">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-bold text-xs text-[#151D18] truncate">
+                                    {sub.name}
+                                  </span>
+                                  {sub.status === 'Inactive' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                      Inactive
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-[#717973] block truncate">
                                   slug: {sub.slug}
                                 </span>
                               </div>
                             </div>
 
-                            <span className="font-mono text-[11px] font-bold text-[#012D1D] bg-[#F3FCF3] px-2 py-1 rounded">
-                              {sub.productCount || 0} items
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-mono text-[11px] font-bold text-[#012D1D] bg-[#F3FCF3] px-2 py-1 rounded">
+                                {sub.productCount || 0} items
+                              </span>
+                              <button
+                                type="button"
+                                title="Edit subcategory"
+                                onClick={(e) => openEditSubcategoryModal(cat.id, sub, e)}
+                                className="p-1.5 rounded-lg border border-gray-200 hover:bg-[#F3FCF3] text-[#012D1D] cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -626,42 +533,40 @@ export default function AdminCategoriesPage() {
         )}
       </div>
 
-      {/* Create category modal */}
-      {isCatModalOpen && (
+      {/* Edit Built-In Primary Category Modal */}
+      {isEditCatModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="fixed inset-0 bg-[#012D1D]/50 backdrop-blur-xs"
-            onClick={closeCategoryModal}
+            onClick={() => !isSubmitting && setIsEditCatModalOpen(false)}
           />
 
           <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-3xl border border-[#C1C8C2]/70 shadow-2xl p-6 z-10">
             <div className="flex items-center justify-between pb-3 mb-4 border-b">
               <div>
                 <h3 className="font-extrabold text-base text-[#012D1D]">
-                  Create Primary Category
+                  Edit Built-In Category
                 </h3>
-                
+                <p className="text-[11px] text-[#717973]">
+                  Update primary category name, picture, icon, status, and commission.
+                </p>
               </div>
 
               <button
                 type="button"
-                onClick={closeCategoryModal}
-                className="p-1 rounded-xl text-[#717973]"
+                onClick={() => !isSubmitting && setIsEditCatModalOpen(false)}
+                className="p-1 rounded-xl text-[#717973] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form
-              onSubmit={handleCreateCategory}
-              className="space-y-4 text-xs"
-            >
-              {/* Category name */}
+            <form onSubmit={handleSaveCategory} className="space-y-4 text-xs">
+              {/* Primary Category Name */}
               <div>
                 <label className="block font-bold text-[#3F4943] mb-1">
-                  Category Title *
+                  Primary Category Name *
                 </label>
-
                 <input
                   type="text"
                   required
@@ -670,14 +575,13 @@ export default function AdminCategoriesPage() {
                   value={catForm.name}
                   onChange={(e) => {
                     const name = e.target.value;
-
                     setCatForm((prev) => ({
                       ...prev,
                       name,
                       slug: generateSlug(name)
                     }));
                   }}
-                  placeholder="e.g. Agriculture"
+                  placeholder="e.g. Agriculture & Farming"
                   className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
                 />
               </div>
@@ -687,7 +591,6 @@ export default function AdminCategoriesPage() {
                 <label className="block font-bold text-[#3F4943] mb-1">
                   Category Slug *
                 </label>
-
                 <input
                   type="text"
                   required
@@ -698,37 +601,40 @@ export default function AdminCategoriesPage() {
                       slug: generateSlug(e.target.value)
                     }))
                   }
-                  placeholder="agriculture"
                   className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
                 />
-
-                <p className="text-[10px] text-gray-400 mt-1">
-                  Automatically generated from the category title.
-                </p>
               </div>
 
-              {/* Image URL */}
-              <div>
-                <label className="block font-bold text-[#3F4943] mb-1">
-                  Category Image URL *
+              {/* Category Picture (Device Upload + URL) */}
+              <div className="space-y-2">
+                <label className="block font-bold text-[#3F4943]">
+                  Category Picture (Upload from Device or Paste URL)
                 </label>
 
-                <input
-                  type="url"
-                  required
-                  value={catForm.image}
-                  onChange={(e) =>
-                    setCatForm((prev) => ({
-                      ...prev,
-                      image: e.target.value
-                    }))
-                  }
-                  placeholder="https://images.unsplash.com/... or /images/..."
-                  className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
-                />
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#E9F3ED] hover:bg-[#d8ecdf] text-[#012D1D] font-bold text-xs cursor-pointer border border-[#c4e3cf] shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload from Device</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleDeviceImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={catForm.image}
+                    onChange={(e) =>
+                      setCatForm((prev) => ({ ...prev, image: e.target.value }))
+                    }
+                    placeholder="https://... or /images/..."
+                    className="flex-1 h-9 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
+                  />
+                </div>
 
                 {catForm.image && (
-                  <div className="mt-2 w-full h-28 rounded-xl overflow-hidden bg-gray-100 border relative">
+                  <div className="mt-2 w-full h-32 rounded-xl overflow-hidden bg-gray-100 border relative">
                     <img
                       src={catForm.image}
                       alt="Category preview"
@@ -741,6 +647,62 @@ export default function AdminCategoriesPage() {
                 )}
               </div>
 
+              {/* Description */}
+              <div>
+                <label className="block font-bold text-[#3F4943] mb-1">
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={1000}
+                  value={catForm.description}
+                  onChange={(e) =>
+                    setCatForm((prev) => ({ ...prev, description: e.target.value }))
+                  }
+                  placeholder="Short description of this marketplace category..."
+                  className="w-full p-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
+                />
+              </div>
+
+              {/* Status & Commission */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-[#3F4943] mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={catForm.status}
+                    onChange={(e) =>
+                      setCatForm((prev) => ({ ...prev, status: e.target.value }))
+                    }
+                    className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#3F4943] mb-1">
+                    Commission (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={catForm.commissionRate}
+                    onChange={(e) =>
+                      setCatForm((prev) => ({
+                        ...prev,
+                        commissionRate: Number(e.target.value)
+                      }))
+                    }
+                    className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
+                  />
+                </div>
+              </div>
+
               {/* Icon Picker */}
               <div>
                 <div className="flex items-center justify-between mb-1">
@@ -748,186 +710,59 @@ export default function AdminCategoriesPage() {
                     Category Icon
                   </label>
                   <span className="text-[10px] text-gray-500 flex items-center gap-1.5">
-                    Selected: <span className="font-semibold text-[#0E5138]">{catForm.icon || 'Layers'}</span>
+                    Selected:{' '}
+                    <span className="font-semibold text-[#0E5138]">
+                      {catForm.icon || 'Layers'}
+                    </span>
                     <span className="w-5 h-5 rounded-md bg-[#E8F5E9] inline-flex items-center justify-center">
                       {renderCategoryIcon(catForm.icon, 'w-3 h-3 text-[#0E5138]')}
                     </span>
                   </span>
                 </div>
 
-                <div className="grid grid-cols-8 gap-1.5 p-2 bg-[#F8FAF8] rounded-xl border border-[#C1C8C2]/60 mb-2">
+                <div className="grid grid-cols-8 gap-1.5 p-2 bg-[#F8FAF8] rounded-xl border border-[#C1C8C2]/60">
                   {ICON_PRESETS.map((iconName) => {
-                    const isSelected = (catForm.icon || '').toLowerCase() === iconName.toLowerCase();
+                    const isSelected =
+                      (catForm.icon || '').toLowerCase() === iconName.toLowerCase();
                     return (
                       <button
                         key={iconName}
                         type="button"
-                        onClick={() => setCatForm((prev) => ({ ...prev, icon: iconName }))}
+                        onClick={() =>
+                          setCatForm((prev) => ({ ...prev, icon: iconName }))
+                        }
                         title={iconName}
-                        className={`p-1.5 rounded-lg flex flex-col items-center justify-center transition-all ${
+                        className={`p-1.5 rounded-lg flex flex-col items-center justify-center transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-[#012D1D] text-[#AEEECB] shadow-xs'
                             : 'bg-white hover:bg-[#E8F5E9] text-[#2C694E] border border-gray-100'
                         }`}
                       >
-                        {renderCategoryIcon(iconName, `w-4 h-4 ${isSelected ? 'text-[#AEEECB]' : 'text-[#2C694E]'}`)}
+                        {renderCategoryIcon(
+                          iconName,
+                          `w-4 h-4 ${isSelected ? 'text-[#AEEECB]' : 'text-[#2C694E]'}`
+                        )}
                       </button>
                     );
                   })}
                 </div>
-
-                <input
-                  type="text"
-                  value={catForm.icon}
-                  onChange={(e) =>
-                    setCatForm((prev) => ({
-                      ...prev,
-                      icon: e.target.value
-                    }))
-                  }
-                  placeholder="Or enter custom icon name (e.g. Sprout, Smartphone, Cog)"
-                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60 text-xs"
-                />
               </div>
 
-              {/* Subcategories Builder */}
-              <div>
-                <label className="block font-bold text-[#3F4943] mb-1">
-                  Subcategories ({catForm.subcategories?.length || 0})
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={subInput}
-                    onChange={(e) => setSubInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddSubcategoryChip();
-                      }
-                    }}
-                    placeholder="Type subcategory (e.g. Organic Seeds) & press Enter"
-                    className="flex-1 h-9 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddSubcategoryChip}
-                    className="px-3 h-9 rounded-xl bg-[#012D1D] text-white font-bold text-xs hover:bg-[#1B4332] shrink-0"
-                  >
-                    Add
-                  </button>
-                </div>
-
-                {catForm.subcategories?.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5 mt-2.5 p-2 bg-[#F8FAF8] rounded-xl border border-[#C1C8C2]/40 max-h-28 overflow-y-auto">
-                    {catForm.subcategories.map((sub, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-[#C1C8C2]/60 text-[11px] font-semibold text-[#151D18]"
-                      >
-                        <Tag className="w-3 h-3 text-[#2C694E]" />
-                        <span>{sub.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveSubcategoryChip(idx)}
-                          className="hover:text-rose-600 text-gray-400 ml-0.5"
-                          title="Remove"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[10px] text-gray-400 mt-1">
-                    Optional: add subcategories directly now, or later anytime.
-                  </p>
-                )}
-              </div>
-
-              {/* Commission */}
-              <div>
-                <label className="block font-bold text-[#3F4943] mb-1">
-                  Commission Rate (%) *
-                </label>
-
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={catForm.commissionRate}
-                  onChange={(e) =>
-                    setCatForm((prev) => ({
-                      ...prev,
-                      commissionRate: e.target.value
-                    }))
-                  }
-                  className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
-                />
-              </div>
-
-              {/* Description */}
-              <div>
-                <label className="block font-bold text-[#3F4943] mb-1">
-                  Description
-                </label>
-
-                <textarea
-                  rows={2}
-                  maxLength={1000}
-                  value={catForm.description}
-                  onChange={(e) =>
-                    setCatForm((prev) => ({
-                      ...prev,
-                      description: e.target.value
-                    }))
-                  }
-                  placeholder="Enter category description..."
-                  className="w-full p-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60 resize-none"
-                />
-              </div>
-
-              {/* Status */}
-              <div>
-                <label className="block font-bold text-[#3F4943] mb-1">
-                  Status *
-                </label>
-
-                <select
-                  required
-                  value={catForm.status}
-                  onChange={(e) =>
-                    setCatForm((prev) => ({
-                      ...prev,
-                      status: e.target.value
-                    }))
-                  }
-                  className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
-                >
-                  <option value="Active">Active (Visible on Storefront & Homepage)</option>
-                  <option value="Inactive">Inactive (Hidden from Customers)</option>
-                </select>
-              </div>
-
-              {/* Actions */}
-              <div className="flex items-center justify-end gap-2 pt-3 border-t">
+              <div className="flex justify-end gap-2 pt-3 border-t">
                 <button
                   type="button"
                   disabled={isSubmitting}
-                  onClick={closeCategoryModal}
-                  className="px-4 py-2.5 rounded-xl bg-white border border-[#C1C8C2]/60 font-bold"
+                  onClick={() => setIsEditCatModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border text-xs font-bold text-gray-600 hover:bg-gray-50 cursor-pointer"
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2.5 rounded-xl bg-[#012D1D] text-white font-bold disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Creating...' : 'Create Category'}
+                  {isSubmitting ? 'Saving...' : 'Save Category Changes'}
                 </button>
               </div>
             </form>
@@ -935,41 +770,33 @@ export default function AdminCategoriesPage() {
         </div>
       )}
 
-      {/* Add subcategory modal */}
+      {/* Add / Edit Subcategory Modal */}
       {isSubModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="fixed inset-0 bg-[#012D1D]/50 backdrop-blur-xs"
-            onClick={() => {
-              if (!isSubmitting) setIsSubModalOpen(false);
-            }}
+            onClick={() => !isSubmitting && setIsSubModalOpen(false)}
           />
 
           <div className="relative w-full max-w-md bg-white rounded-3xl border border-[#C1C8C2]/70 shadow-2xl p-6 z-10">
             <div className="flex items-center justify-between pb-3 mb-4 border-b">
               <h3 className="font-extrabold text-base text-[#012D1D]">
-                Add Subcategory
+                {isEditingSub ? 'Edit Subcategory' : 'Add Subcategory'}
               </h3>
-
               <button
                 type="button"
-                onClick={() => setIsSubModalOpen(false)}
-                className="p-1 rounded-xl text-[#717973]"
+                onClick={() => !isSubmitting && setIsSubModalOpen(false)}
+                className="p-1 rounded-xl text-[#717973] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form
-              onSubmit={handleCreateSubcategory}
-              className="space-y-4 text-xs"
-            >
-              {/* Subcategory name */}
+            <form onSubmit={handleSaveSubcategory} className="space-y-4 text-xs">
               <div>
                 <label className="block font-bold text-[#3F4943] mb-1">
-                  Subcategory Title *
+                  Subcategory Name *
                 </label>
-
                 <input
                   type="text"
                   required
@@ -978,23 +805,21 @@ export default function AdminCategoriesPage() {
                   value={subForm.name}
                   onChange={(e) => {
                     const name = e.target.value;
-
-                    setSubForm({
+                    setSubForm((prev) => ({
+                      ...prev,
                       name,
                       slug: generateSlug(name)
-                    });
+                    }));
                   }}
-                  placeholder="e.g. Drip Irrigation"
+                  placeholder="e.g. Organic Seeds"
                   className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
                 />
               </div>
 
-              {/* Subcategory slug */}
               <div>
                 <label className="block font-bold text-[#3F4943] mb-1">
                   Subcategory Slug *
                 </label>
-
                 <input
                   type="text"
                   required
@@ -1005,31 +830,105 @@ export default function AdminCategoriesPage() {
                       slug: generateSlug(e.target.value)
                     }))
                   }
-                  placeholder="drip-irrigation"
                   className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
                 />
               </div>
 
-              <p className="text-[10px] text-gray-500">
-                Subcategories do not have a separate image.
-              </p>
+              {/* Subcategory Banner Photo */}
+              <div className="space-y-2">
+                <label className="block font-bold text-[#3F4943]">
+                  Subcategory Banner Photo (Upload from Device or Paste URL)
+                </label>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t">
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#E9F3ED] hover:bg-[#d8ecdf] text-[#012D1D] font-bold text-xs cursor-pointer border border-[#c4e3cf] shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleDeviceImageUpload(e, 'subcategory')}
+                      className="hidden"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={subForm.image}
+                    onChange={(e) =>
+                      setSubForm((prev) => ({ ...prev, image: e.target.value }))
+                    }
+                    placeholder="https://... or /images/..."
+                    className="flex-1 h-9 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
+                  />
+                </div>
+
+                {subForm.image && (
+                  <div className="mt-2 w-full h-28 rounded-xl overflow-hidden bg-gray-100 border relative">
+                    <img
+                      src={subForm.image}
+                      alt="Subcategory banner preview"
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#3F4943] mb-1">
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={1000}
+                  value={subForm.description}
+                  onChange={(e) =>
+                    setSubForm((prev) => ({ ...prev, description: e.target.value }))
+                  }
+                  placeholder="Optional subcategory description..."
+                  className="w-full p-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
+                />
+              </div>
+
+              {isEditingSub && (
+                <div>
+                  <label className="block font-bold text-[#3F4943] mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={subForm.status}
+                    onChange={(e) =>
+                      setSubForm((prev) => ({ ...prev, status: e.target.value }))
+                    }
+                    className="w-full h-10 px-3 rounded-xl bg-[#F8FAF8] border border-[#C1C8C2]/60"
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t">
                 <button
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => setIsSubModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl bg-white border border-[#C1C8C2]/60 font-bold"
+                  className="px-4 py-2 rounded-xl border text-xs font-bold text-gray-600 hover:bg-gray-50 cursor-pointer"
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2.5 rounded-xl bg-[#012D1D] text-white font-bold disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Adding...' : 'Add Subcategory'}
+                  {isSubmitting
+                    ? 'Saving...'
+                    : isEditingSub
+                    ? 'Update Subcategory'
+                    : 'Add Subcategory'}
                 </button>
               </div>
             </form>

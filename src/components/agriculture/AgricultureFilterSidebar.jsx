@@ -20,9 +20,14 @@ export default function AgricultureFilterSidebar({
   onSearchChange,
   onResetFilters,
   categoryCounts = {},
+  subcategories = [],
   isMobileOpen = false,
   onCloseMobile,
 }) {
+  const displayCategories =
+    Array.isArray(subcategories) && subcategories.length > 0
+      ? ['All', ...subcategories.filter((s) => s !== 'All')]
+      : CATEGORIES;
   const isAnyFilterActive = 
     selectedCategory !== 'All' || 
     priceRange !== 'all' || 
@@ -98,7 +103,7 @@ export default function AgricultureFilterSidebar({
           Categories
         </h4>
         <div className="space-y-1">
-          {CATEGORIES.map((cat) => {
+          {displayCategories.map((cat) => {
             const isSelected = selectedCategory === cat;
             const count = categoryCounts[cat] || 0;
 
