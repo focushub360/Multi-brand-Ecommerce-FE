@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Star, Heart } from 'lucide-react';
 import { formatPrice } from '../utils/formatters';
 import { useWishlist } from '../hooks/useWishlist';
+import { resolveBuiltInCategoryKey, getBuiltInCategoryPath } from '../utils/categoryRouting';
 
 export default function ProductCard({ product }) {
   const navigate = useNavigate();
@@ -14,24 +15,19 @@ export default function ProductCard({ product }) {
 
   // Resolve category navigation URL based on product ID prefix or category
   const productIdStr = String(product.id || '');
-  const isAgri = Boolean(productIdStr.startsWith('ag-'));
-  const isElectronics = Boolean(
-    productIdStr.startsWith('el-') || 
-    (product.category && product.category.toLowerCase().includes('electron'))
-  );
-  const isAutomotive = Boolean(
-    productIdStr.startsWith('au-') || 
-    (product.category && product.category.toLowerCase().includes('auto'))
-  );
+  const idLower = productIdStr.toLowerCase();
+  const catKey = idLower.startsWith('ag-')
+    ? 'agriculture'
+    : idLower.startsWith('el-')
+    ? 'electronics'
+    : idLower.startsWith('au-')
+    ? 'automotive'
+    : idLower.startsWith('gr-')
+    ? 'groceries'
+    : resolveBuiltInCategoryKey(product.categoryName || product.category || '');
 
-  let productUrl = null;
-  if (isAgri) {
-    productUrl = `/agriculture/product/${productIdStr}`;
-  } else if (isElectronics) {
-    productUrl = `/electronics/product/${productIdStr}`;
-  } else if (isAutomotive) {
-    productUrl = `/automotive/product/${productIdStr}`;
-  }
+  const basePath = getBuiltInCategoryPath(catKey || product.categoryName || product.category || 'agriculture');
+  const productUrl = productIdStr ? `${basePath}/product/${productIdStr}` : null;
   const isFavorite = isWishlisted ? isWishlisted(product.id) : false;
 
   const handleWishlistToggle = (e) => {
