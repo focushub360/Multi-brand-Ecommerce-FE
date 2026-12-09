@@ -140,14 +140,19 @@ export function useCart() {
     }
 
     const targetId = String(product.id || product._id);
-    const existingIdx = currentCart.findIndex((item) => String(item.id || item._id) === targetId);
+    const targetVariant = String(product.variantLabel || '').trim();
+    const existingIdx = currentCart.findIndex(
+      (item) =>
+        String(item.id || item._id) === targetId &&
+        String(item.variantLabel || '').trim().toLowerCase() === targetVariant.toLowerCase()
+    );
     let updatedCart;
     if (existingIdx >= 0) {
       updatedCart = currentCart.map((item, idx) =>
         idx === existingIdx ? { ...item, quantity: item.quantity + qtyToAdd } : item
       );
     } else {
-      updatedCart = [...currentCart, { ...product, id: targetId, quantity: qtyToAdd }];
+      updatedCart = [...currentCart, { ...product, id: targetId, variantLabel: targetVariant, quantity: qtyToAdd }];
     }
 
     try {
@@ -162,7 +167,7 @@ export function useCart() {
     window.dispatchEvent(new Event('grove_cart_updated'));
 
     // Persist immediately in MongoDB Atlas
-    cartApi.addItem(product.id || product._id, qtyToAdd)
+    cartApi.addItem(product.id || product._id, qtyToAdd, targetVariant)
       .then((res) => {
         if (res?.items) {
           localStorage.setItem(cartKey, JSON.stringify(res.items));
@@ -183,13 +188,18 @@ export function useCart() {
   /**
    * Removes an item from the customer's cart in database and state.
    */
-  const removeFromCart = (productId) => {
+  const removeFromCart = (productId, variantLabel = '') => {
     const customer = getStoredCustomer();
     if (!customer?.id) return;
 
     const cartKey = `grove_cart_${customer.id}`;
     const pidStr = String(productId);
-    const updated = cart.filter((item) => String(item.id || item._id) !== pidStr);
+    const vNorm = String(variantLabel || '').trim().toLowerCase();
+    const updated = cart.filter((item) => {
+      if (String(item.id || item._id) !== pidStr) return true;
+      if (!vNorm) return false;
+      return String(item.variantLabel || '').trim().toLowerCase() !== vNorm;
+    });
 
     try {
       localStorage.setItem(cartKey, JSON.stringify(updated));
@@ -200,7 +210,7 @@ export function useCart() {
     window.dispatchEvent(new Event('grove_cart_updated'));
 
     // Remove from MongoDB database
-    cartApi.removeItem(productId)
+    cartApi.removeItem(productId, variantLabel)
       .then((res) => {
         if (res?.items) {
           localStorage.setItem(cartKey, JSON.stringify(res.items));
@@ -215,17 +225,22 @@ export function useCart() {
   /**
    * Updates item quantity in the customer's cart in database and state.
    */
-  const updateQuantity = (productId, delta) => {
+  const updateQuantity = (productId, delta, variantLabel = '') => {
     const customer = getStoredCustomer();
     if (!customer?.id) return;
 
     const cartKey = `grove_cart_${customer.id}`;
     const pidStr = String(productId);
+    const vNorm = String(variantLabel || '').trim().toLowerCase();
 
     let newTargetQty = 0;
+    let matchedVariant = variantLabel;
     const updated = cart
       .map((item) => {
-        if (String(item.id || item._id) === pidStr) {
+        const idMatch = String(item.id || item._id) === pidStr;
+        const varMatch = !vNorm || String(item.variantLabel || '').trim().toLowerCase() === vNorm;
+        if (idMatch && varMatch) {
+          matchedVariant = item.variantLabel || variantLabel || '';
           const newQty = item.quantity + delta;
           newTargetQty = newQty;
           return newQty > 0 ? { ...item, quantity: newQty } : null;
@@ -244,7 +259,7 @@ export function useCart() {
 
     // Persist quantity change in MongoDB database
     if (newTargetQty > 0) {
-      cartApi.updateQuantity(productId, newTargetQty)
+      cartApi.updateQty(productId, newTargetQty, matchedVariant)
         .then((res) => {
           if (res?.items) {
             localStorage.setItem(cartKey, JSON.stringify(res.items));
@@ -255,7 +270,7 @@ export function useCart() {
           console.warn('Failed to update cart quantity in database:', err.message);
         });
     } else {
-      cartApi.removeItem(productId)
+      cartApi.removeItem(productId, matchedVariant)
         .then((res) => {
           if (res?.items) {
             localStorage.setItem(cartKey, JSON.stringify(res.items));

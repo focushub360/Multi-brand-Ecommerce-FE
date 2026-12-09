@@ -285,8 +285,9 @@ export function createOrder(customerId, orderData) {
     },
     paymentMethod: orderData.payment.method,
     items: orderData.items.map((i) => ({
-      productId: String(i.id),
-      quantity: Number(i.quantity) || 1
+      productId: String(i.id || i.productId),
+      quantity: Number(i.quantity) || 1,
+      ...(i.variantLabel ? { variantLabel: String(i.variantLabel) } : {})
     }))
   };
 

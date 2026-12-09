@@ -7,7 +7,6 @@ import {
   Leaf,
   ShoppingBasket
 } from 'lucide-react';
-import Navbar from '../Navbar';
 
 export default function GroceriesHero({ onScrollToCatalog }) {
   const [imgSrc, setImgSrc] = useState('/images/card-groceries.png');
@@ -18,10 +17,6 @@ export default function GroceriesHero({ onScrollToCatalog }) {
 
   return (
     <header className="relative bg-[#FAF9F5] text-neutral-900 border-b border-neutral-200/70 z-30">
-      <div className="relative z-50 border-b border-neutral-200/60 bg-white/95 shadow-2xs">
-        <Navbar darkText={true} />
-      </div>
-
       <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16 pt-6 sm:pt-8 md:pt-10 pb-10 sm:pb-16 lg:pb-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           <div className="lg:col-span-7 flex flex-col items-start w-full">
@@ -55,18 +50,6 @@ export default function GroceriesHero({ onScrollToCatalog }) {
                 <span>Explore Groceries Catalog</span>
                 <ArrowDown className="w-4 h-4 stroke-[2.2] group-hover:translate-y-0.5 transition-transform" />
               </button>
-
-              <a
-                href="#catalog"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onScrollToCatalog();
-                }}
-                className="w-full min-[480px]:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-300 text-xs sm:text-sm font-bold px-5 py-3.5 rounded-full transition-all duration-200 active:scale-95 cursor-pointer shadow-2xs"
-              >
-                <Leaf className="w-4 h-4 text-[#2D6A4F]" />
-                <span>Fresh Pantry Deals</span>
-              </a>
             </div>
 
             <div className="mt-8 sm:mt-10 pt-6 sm:pt-8 border-t border-neutral-200/80 w-full grid grid-cols-1 min-[480px]:grid-cols-3 gap-3.5 sm:gap-4 text-left">

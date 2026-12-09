@@ -67,7 +67,11 @@ export default function GroceriesProductGrid({
         {products.map((product) => (
           <ElectronicsProductCard
             key={product.id}
-            product={{ ...product, fallbackImage: product.fallbackImage || '/images/card-groceries.png' }}
+            product={{
+              ...product,
+              categoryName: product.categoryName || 'Groceries',
+              fallbackImage: product.fallbackImage || '/images/card-groceries.png'
+            }}
             isWishlisted={wishlist.includes(product.id)}
             onToggleWishlist={onToggleWishlist}
             onViewDetails={onViewDetails}

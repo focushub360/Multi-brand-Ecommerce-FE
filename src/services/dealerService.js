@@ -49,9 +49,18 @@ function normalizeProduct(p, dealerId) {
     stock,
     threshold,
     status: (p.status || 'Active').toLowerCase(),
+    isAcceptingOrders: p.isAcceptingOrders !== false,
     image,
     images,
     specs: p.specifications || p.specs || {},
+    highlights: Array.isArray(p.highlights) ? p.highlights : [],
+    variants: Array.isArray(p.variants) ? p.variants : [],
+    warranty: p.warranty !== undefined && p.warranty !== null ? String(p.warranty) : '',
+    deliveryInfo: p.deliveryInfo || {
+      standardDays: '3 - 5 Business Days',
+      shippingFee: 'FREE Delivery',
+      dispatchTime: 'Dispatched within 24 Hours'
+    },
     returnPolicy: p.returnPolicy || null,
     dealerId: p.dealerCode || (typeof p.dealer === 'string' ? p.dealer : p.dealer?.dealerCode) || dealerId,
     totalSales: Number(p.totalSales || 0),
@@ -559,15 +568,18 @@ export async function addDealerProduct(newProd, dealerId) {
     stock: Number(newProd.stock) || 10,
     threshold: Number(newProd.threshold) || 5,
     status: (newProd.status || 'Active').toLowerCase() === 'draft' ? 'Draft' : 'Active',
+    isAcceptingOrders: newProd.isAcceptingOrders !== false,
     image: newProd.image || (Array.isArray(newProd.images) && newProd.images[0]) || '/images/card-agri-clean.png',
     images: Array.isArray(newProd.images) && newProd.images.length > 0 ? newProd.images : [newProd.image || '/images/card-agri-clean.png'],
-    specs: newProd.specs || newProd.specifications || {
-      material: newProd.material || 'Heavy Industrial Grade',
-      warranty: '2-Year Direct OEM Warranty'
-    },
-    specifications: newProd.specs || newProd.specifications || {
-      material: newProd.material || 'Heavy Industrial Grade',
-      warranty: '2-Year Direct OEM Warranty'
+    specs: newProd.specs || newProd.specifications || {},
+    specifications: newProd.specs || newProd.specifications || {},
+    highlights: Array.isArray(newProd.highlights) ? newProd.highlights : [],
+    variants: Array.isArray(newProd.variants) ? newProd.variants : [],
+    warranty: typeof newProd.warranty === 'string' ? newProd.warranty.trim() : '',
+    deliveryInfo: newProd.deliveryInfo || {
+      standardDays: '3 - 5 Business Days',
+      shippingFee: 'FREE Delivery',
+      dispatchTime: 'Dispatched within 24 Hours'
     },
     returnPolicy: newProd.returnPolicy || { returnType: 'RETURN_AND_REFUND', returnWindowDays: 7 }
   };
@@ -584,9 +596,13 @@ export async function addDealerProduct(newProd, dealerId) {
 
     const existing = getAllStoredProducts();
     saveAllStoredProducts([normalized, ...existing.filter((p) => p.sku !== normalized.sku)]);
+    lastDealerSyncTime = 0;
     return normalized;
   } catch (err) {
     console.error('Failed to create product on backend:', err.message);
+    if (err?.status >= 400 && err?.status < 500) {
+      throw err;
+    }
     const fallback = {
       ...payload,
       id: `prod-local-${Date.now()}`,
@@ -631,6 +647,9 @@ export async function updateDealerProduct(id, updatedFields, dealerId) {
     if (updatedFields.status !== undefined) {
       backendPayload.status = updatedFields.status.toLowerCase() === 'active' ? 'Active' : 'Draft';
     }
+    if (updatedFields.isAcceptingOrders !== undefined) {
+      backendPayload.isAcceptingOrders = Boolean(updatedFields.isAcceptingOrders);
+    }
     if (updatedFields.description !== undefined) backendPayload.description = updatedFields.description;
     if (updatedFields.category !== undefined) backendPayload.category = updatedFields.category;
     if (updatedFields.subcategory !== undefined && String(updatedFields.subcategory).trim().length >= 2) {
@@ -641,7 +660,9 @@ export async function updateDealerProduct(id, updatedFields, dealerId) {
     if (updatedFields.specs !== undefined) backendPayload.specs = updatedFields.specs;
     if (updatedFields.specifications !== undefined) backendPayload.specifications = updatedFields.specifications;
     if (updatedFields.highlights !== undefined) backendPayload.highlights = updatedFields.highlights;
+    if (updatedFields.variants !== undefined) backendPayload.variants = updatedFields.variants;
     if (updatedFields.warranty !== undefined) backendPayload.warranty = updatedFields.warranty;
+    if (updatedFields.deliveryInfo !== undefined) backendPayload.deliveryInfo = updatedFields.deliveryInfo;
     if (updatedFields.returnPolicy !== undefined) backendPayload.returnPolicy = updatedFields.returnPolicy;
 
     const res = await productsApi.update(mongoId, backendPayload);

@@ -257,7 +257,7 @@ export default function CartPage() {
 
                   return (
                     <div
-                      key={item.id}
+                      key={`${item.id}-${item.variantLabel || 'base'}`}
                       className={`bg-white rounded-2xl border transition-all p-4 sm:p-5 shadow-sm ${
                         isSelected ? 'border-gray-200' : 'border-gray-200/60 opacity-70 bg-gray-50/50'
                       }`}
@@ -298,6 +298,11 @@ export default function CartPage() {
                               >
                                 {item.name}
                               </Link>
+                              {item.variantLabel && (
+                                <span className="inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#E9F3ED] text-[#1B4332] border border-[#c4e3cf]">
+                                  Pack: {item.variantLabel}
+                                </span>
+                              )}
                               <p className="text-xs text-gray-500 mt-1">
                                 Sold by: <span className="font-medium text-gray-700">{item.dealerName || 'GROVE Authorized Partner'}</span>
                               </p>
@@ -333,7 +338,7 @@ export default function CartPage() {
                             <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden bg-white shadow-sm">
                               <button
                                 type="button"
-                                onClick={() => updateQuantity(item.id, -1)}
+                                onClick={() => updateQuantity(item.id, -1, item.variantLabel || '')}
                                 disabled={(item.quantity || 1) <= 1}
                                 className="px-2.5 py-1 text-gray-600 hover:bg-gray-100 disabled:opacity-40 transition-colors"
                                 title="Decrease quantity"
@@ -345,7 +350,7 @@ export default function CartPage() {
                               </span>
                               <button
                                 type="button"
-                                onClick={() => updateQuantity(item.id, 1)}
+                                onClick={() => updateQuantity(item.id, 1, item.variantLabel || '')}
                                 className="px-2.5 py-1 text-gray-600 hover:bg-gray-100 transition-colors"
                                 title="Increase quantity"
                               >
@@ -366,7 +371,7 @@ export default function CartPage() {
 
                               <button
                                 type="button"
-                                onClick={() => removeFromCart(item.id)}
+                                onClick={() => removeFromCart(item.id, item.variantLabel || '')}
                                 className="text-red-600 hover:text-red-700 flex items-center gap-1.5 transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />

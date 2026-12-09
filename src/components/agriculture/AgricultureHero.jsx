@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
 import { 
   ArrowDown, 
-  PhoneCall, 
   CheckCircle2, 
   ShieldCheck, 
   Truck,
   Sparkles
 } from 'lucide-react';
-import Navbar from '../Navbar';
 
 export default function AgricultureHero({ onScrollToCatalog }) {
   const [imgSrc, setImgSrc] = useState('/images/hero-farmer.jpg');
@@ -19,11 +17,6 @@ export default function AgricultureHero({ onScrollToCatalog }) {
 
   return (
     <header className="relative bg-[#F8FAF5] text-neutral-900 border-b border-neutral-200/70 z-30">
-      {/* Reused GROVE Navbar with darkText variant for clean light background */}
-      <div className="relative z-50 border-b border-neutral-200/60 bg-white/95 shadow-2xs">
-        <Navbar darkText={true} />
-      </div>
-
       {/* Main Hero Container */}
       <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16 pt-6 sm:pt-8 md:pt-10 pb-10 sm:pb-16 lg:pb-20">
         {/* Two-Column Balanced Hero: Content Left, Authentic Photography Right */}
@@ -64,14 +57,6 @@ export default function AgricultureHero({ onScrollToCatalog }) {
                 <span>Shop Agricultural Catalog</span>
                 <ArrowDown className="w-4 h-4 stroke-[2.4] group-hover:translate-y-0.5 transition-transform" />
               </button>
-
-              <a
-                href="#dealer"
-                className="inline-flex items-center justify-center gap-2 bg-white hover:bg-neutral-50 text-[#1B4332] border border-[#1B4332]/25 font-bold text-xs sm:text-sm px-5 py-3.5 rounded-[14px] transition-all duration-200 cursor-pointer shadow-2xs"
-              >
-                <PhoneCall className="w-4 h-4 text-[#40916C]" />
-                <span>Consult Agri-Expert</span>
-              </a>
             </div>
 
             {/* Trust Highlights */}

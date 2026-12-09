@@ -90,6 +90,7 @@ export default function ProductImageGallery({ product }) {
           <img
             src={activeSrc}
             alt={`${product.name} - view ${activeImageIndex + 1}`}
+            referrerPolicy="no-referrer"
             onError={() => handleImageError(activeImageIndex)}
             className="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-150 ease-out drop-shadow-sm"
             style={
@@ -146,7 +147,7 @@ export default function ProductImageGallery({ product }) {
       <div className="bg-[#EBF4EE] rounded-[14px] p-2.5 sm:p-3 border border-[#40916C]/25 flex items-center gap-2 sm:gap-2.5 text-[#1B4332]">
         <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 text-[#40916C] shrink-0" />
         <p className="text-[11px] sm:text-xs font-semibold leading-snug">
-          100% Genuine Agricultural Product with Manufacturer Warranty and Doorstep Farm Inspection.
+          100% Genuine Verified Product with Quality Inspection on Dispatch.
         </p>
       </div>
 

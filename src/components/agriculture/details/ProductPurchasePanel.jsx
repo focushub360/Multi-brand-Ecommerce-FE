@@ -13,7 +13,8 @@ import {
   Minus, 
   Plus, 
   AlertCircle,
-  Ban
+  Ban,
+  Truck
 } from 'lucide-react';
 import { formatPrice } from '../../../utils/formatters';
 import { formatReturnPolicyLabel } from '../../../utils/returnPolicy';
@@ -38,6 +39,9 @@ export default function ProductPurchasePanel({
     if (product.inStock === false) return true;
     return false;
   }, [product]);
+
+  const isOrdersStopped = Boolean(product && product.isAcceptingOrders === false);
+  const isPurchaseBlocked = isOutOfStock || isOrdersStopped;
 
   // Customer location state from persistent hook
   const {
@@ -184,17 +188,19 @@ export default function ProductPurchasePanel({
       {/* Stock Status */}
       <div className="flex items-center gap-2">
         <span className={`w-2.5 h-2.5 rounded-full ${
-          isOutOfStock
+          isPurchaseBlocked
             ? 'bg-rose-500'
             : product.stockStatus === 'In Stock'
             ? 'bg-emerald-600 animate-pulse'
             : 'bg-amber-600'
         }`} />
-        <span className={`text-xs font-bold ${isOutOfStock ? 'text-rose-600' : 'text-neutral-800'}`}>
+        <span className={`text-xs font-bold ${isPurchaseBlocked ? 'text-rose-600' : 'text-neutral-800'}`}>
           {isOutOfStock
             ? 'Out of Stock — Currently Unavailable'
+            : isOrdersStopped
+            ? 'Orders Temporarily Paused by Seller'
             : product.stockStatus === 'In Stock'
-            ? 'In Stock — Ready for Farm Dispatch'
+            ? 'In Stock — Ready for Dispatch'
             : 'Limited Stock — Order Soon'}
         </span>
       </div>
@@ -379,12 +385,12 @@ export default function ProductPurchasePanel({
             <Minus className="w-3.5 h-3.5" />
           </button>
           <span className="w-10 text-center text-xs font-black text-neutral-900">
-            {isOutOfStock ? 0 : quantity}
+            {isPurchaseBlocked ? 0 : quantity}
           </span>
           <button
             type="button"
             onClick={handleIncreaseQty}
-            disabled={isOutOfStock || quantity >= 10}
+            disabled={isPurchaseBlocked || quantity >= 10}
             aria-label="Increase quantity"
             className="w-8 h-8 rounded-[10px] bg-white text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
@@ -395,11 +401,11 @@ export default function ProductPurchasePanel({
 
       {/* Action Buttons: Add to Cart, Buy Now, Wishlist */}
       <div className="flex flex-col gap-2.5 pt-1">
-        {isOutOfStock ? (
-          /* Out of Stock State replacing Buy Now and Add to Cart */
-          <div className="w-full py-3.5 px-4 rounded-[14px] font-bold text-xs sm:text-sm bg-neutral-100 text-neutral-400 border border-neutral-200 flex items-center justify-center gap-2 cursor-not-allowed select-none shadow-none">
+        {isPurchaseBlocked ? (
+          /* Out of Stock / Orders Paused State replacing Buy Now and Add to Cart */
+          <div className="w-full py-3.5 px-4 rounded-[14px] font-bold text-xs sm:text-sm bg-neutral-100 text-neutral-500 border border-neutral-200 flex items-center justify-center gap-2 cursor-not-allowed select-none shadow-none">
             <Ban className="w-4 h-4 text-neutral-400" />
-            <span>Out of Stock</span>
+            <span>{isOrdersStopped && !isOutOfStock ? 'Orders Paused by Seller' : 'Out of Stock'}</span>
           </div>
         ) : (
           <>
@@ -474,12 +480,28 @@ export default function ProductPurchasePanel({
             {product.seller?.location || 'GROVE Central Depot'}
           </span>
         </div>
-        <div className="flex items-center gap-2 pt-1 text-emerald-800">
-          <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span className="font-medium text-[11.5px]">
-            {product.warranty || 'OEM Warranty with Doorstep Service'}
-          </span>
-        </div>
+        {(product.deliveryInfo?.standardDays || product.deliveryInfo?.dispatchTime) && (
+          <div className="flex items-start gap-2 pt-1 text-neutral-700 bg-[#F8FAF8] border border-neutral-200/70 rounded-xl p-2.5">
+            <Truck className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
+            <div className="flex flex-col gap-0.5">
+              <span className="font-bold text-[11.5px] text-[#012D1D]">
+                Delivery: {product.deliveryInfo?.standardDays || '3 - 5 Business Days'}
+              </span>
+              <span className="text-[11px] text-neutral-600 leading-snug">
+                {product.deliveryInfo?.dispatchTime || 'Dispatched within 24 Hours'}
+                {product.deliveryInfo?.shippingFee ? ` • ${product.deliveryInfo.shippingFee}` : ''}
+              </span>
+            </div>
+          </div>
+        )}
+        {product.warranty && String(product.warranty).trim() && (
+          <div className="flex items-center gap-2 pt-1 text-emerald-800">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="font-medium text-[11.5px]">
+              {product.warranty}
+            </span>
+          </div>
+        )}
         <div className="flex items-start gap-2 text-neutral-700 bg-[#F8FAF5] border border-neutral-200/70 rounded-xl p-2.5 mt-1">
           <RotateCcw className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
           <div className="flex flex-col gap-0.5">

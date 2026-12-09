@@ -13,10 +13,12 @@ import {
   Upload
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
+import DealerProductExtraSections, { buildSpecsRecord, extractFormFieldsFromSpecs, normalizeVariantsForPayload, getVariantPricingSummary } from '../../components/dealer/DealerProductExtraSections';
 import { getDealerProductById, fetchDealerProductById, updateDealerProduct, deleteDealerProduct, getDealerStoreSettings } from '../../services/dealerService';
 import { getActiveDealerId, getStoredDealer } from '../../utils/auth';
 import { RETURNABLE_TYPE_OPTIONS, RETURN_WINDOW_OPTIONS, GENERAL_RETURN_REASONS, DAMAGE_ONLY_RETURN_REASONS, normalizeReturnPolicy } from '../../utils/returnPolicy';
 import { fetchLiveSubcategoriesForKey } from '../../utils/categoryRouting';
+import { resolveDirectImageUrl, verifyImageLoadable } from '../../utils/imageUrl';
 
 const SUBCATEGORIES_BY_CATEGORY = {
   'Agriculture & Farming': [
@@ -92,9 +94,39 @@ export default function EditProduct() {
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageUrlError, setImageUrlError] = useState('');
+  const [isCheckingImageUrl, setIsCheckingImageUrl] = useState(false);
+  const [failedPreviewUrls, setFailedPreviewUrls] = useState({});
+
+  const handleAddImageUrl = async () => {
+    const resolved = resolveDirectImageUrl(imageUrlInput);
+    if (!resolved) return;
+    setImageUrlError('');
+    setIsCheckingImageUrl(true);
+    try {
+      await verifyImageLoadable(resolved);
+      setFormData((prev) => ({
+        ...prev,
+        images: prev.images.includes(resolved) ? prev.images : [...prev.images, resolved]
+      }));
+      setFailedPreviewUrls((prev) => {
+        const next = { ...prev };
+        delete next[resolved];
+        return next;
+      });
+      setImageUrlInput('');
+    } catch (err) {
+      setImageUrlError(err.message || 'Could not load image from this link.');
+    } finally {
+      setIsCheckingImageUrl(false);
+    }
+  };
 
   const populateForm = (found) => {
     setProduct(found);
+    const extracted = extractFormFieldsFromSpecs(found.specs || found.specifications || {});
+    const resolvedWarranty = found.warranty && String(found.warranty).trim() ? String(found.warranty).trim() : '';
     setFormData({
       name: found.name || '',
       description: found.description || '',
@@ -107,9 +139,16 @@ export default function EditProduct() {
       stock: found.stock || 0,
       threshold: found.threshold || 10,
       status: found.status || 'active',
-      material: found.specs?.material || '',
-      pipeSize: found.specs?.pipeSize || '',
-      flowRate: found.specs?.flowRate || '',
+      isAcceptingOrders: found.isAcceptingOrders !== false,
+      brand: found.brand || '',
+      highlights: Array.isArray(found.highlights) ? found.highlights : [],
+      variants: Array.isArray(found.variants) ? found.variants : [],
+      deliveryDays: found.deliveryInfo?.standardDays || '3 - 5 Business Days',
+      dispatchTime: found.deliveryInfo?.dispatchTime || 'Dispatched within 24 Hours',
+      shippingFee: found.deliveryInfo?.shippingFee || 'FREE Delivery',
+      hasWarranty: Boolean(resolvedWarranty),
+      warranty: resolvedWarranty,
+      ...extracted,
       returnType: normalizeReturnPolicy(found.returnPolicy).returnType,
       allowedReturnTypes: normalizeReturnPolicy(found.returnPolicy).allowedReturnTypes,
       allowedReturnReasons: normalizeReturnPolicy(found.returnPolicy).allowedReturnReasons.length > 0
@@ -169,52 +208,70 @@ export default function EditProduct() {
     }));
   };
 
+  const handleSetPrimaryImage = (index) => {
+    setFormData((prev) => {
+      const target = prev.images[index];
+      if (!target || index === 0) return prev;
+      return {
+        ...prev,
+        images: [target, ...prev.images.filter((_, i) => i !== index)]
+      };
+    });
+  };
+
   const compressImage = (file) => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = (event) => {
+        const rawDataUrl = event.target.result;
         const img = new Image();
         img.onload = () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          const maxDim = 900;
+          try {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            const maxDim = 800;
 
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
             }
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+            resolve(dataUrl);
+          } catch {
+            resolve(rawDataUrl);
           }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-
-          // Export compressed JPEG base64 Data URL
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-          resolve(dataUrl);
         };
-        img.onerror = () => reject(new Error('Failed to load image for compression'));
-        img.src = event.target.result;
+        img.onerror = () => resolve(rawDataUrl);
+        img.src = rawDataUrl;
       };
-      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.onerror = () => reject(new Error('Failed to read image file'));
       reader.readAsDataURL(file);
     });
   };
 
   const handleImageFiles = async (files) => {
     if (!files || !files.length) return;
-    const validFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    const validFiles = Array.from(files).filter(
+      (f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif|bmp|svg|jfif)$/i.test(f.name || '')
+    );
     if (!validFiles.length) {
-      alert('Please select valid image files (PNG, JPG, JPEG, WEBP).');
+      setImageUrlError('Please select valid image files (PNG, JPG, JPEG, WEBP).');
       return;
     }
 
+    setImageUrlError('');
     try {
       const compressedUrls = await Promise.all(validFiles.map(compressImage));
       setFormData((prev) => ({
@@ -222,7 +279,7 @@ export default function EditProduct() {
         images: [...prev.images, ...compressedUrls]
       }));
     } catch (err) {
-      console.error('Error reading/compressing local images:', err);
+      setImageUrlError(err.message || 'Unable to process selected image.');
     }
   };
 
@@ -256,11 +313,24 @@ export default function EditProduct() {
     ? Math.round(((formData.mrpPrice - formData.sellingPrice) / formData.mrpPrice) * 100)
     : 0;
 
+  const variantSummary = getVariantPricingSummary(
+    formData.variants,
+    formData.sellingPrice,
+    formData.mrpPrice,
+    formData.stock
+  );
+
   const validate = () => {
     const errs = {};
     if (!formData.name.trim()) errs.name = 'Product name is required';
     if (!formData.sku.trim()) errs.sku = 'SKU is required';
-    if (Number(formData.sellingPrice) <= 0) errs.sellingPrice = 'Valid price is required';
+    if (variantSummary.hasVariants) {
+      if (formData.variants.some((v) => !v.price || Number(v.price) <= 0)) {
+        errs.sellingPrice = 'Every configured variant must have a valid selling price';
+      }
+    } else if (Number(formData.sellingPrice) <= 0) {
+      errs.sellingPrice = 'Valid price is required';
+    }
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -271,30 +341,38 @@ export default function EditProduct() {
     if (!validate()) return;
     setIsSaving(true);
 
+    const builtSpecs = buildSpecsRecord(formData);
     const updated = {
       name: formData.name.trim(),
+      brand: formData.brand?.trim() || undefined,
       description: formData.description.trim(),
       category: formData.category,
       subcategory: formData.subcategory,
-      price: Number(formData.sellingPrice),
-      mrp: Number(formData.mrpPrice || formData.sellingPrice),
-      originalPrice: Number(formData.mrpPrice || formData.sellingPrice),
-      discount: discountPercent,
+      price: variantSummary.price,
+      mrp: variantSummary.mrp,
+      originalPrice: variantSummary.mrp,
+      discount: variantSummary.discount,
       gstRate: Number(formData.gstRate),
       sku: formData.sku.trim().toUpperCase(),
-      stock: Number(formData.stock) || 0,
+      stock: variantSummary.stock,
       threshold: Number(formData.threshold) || 10,
       status: formData.status,
-      specs: {
-        material: formData.material,
-        pipeSize: formData.pipeSize,
-        flowRate: formData.flowRate
+      isAcceptingOrders: formData.isAcceptingOrders !== false,
+      highlights: Array.isArray(formData.highlights) ? formData.highlights.filter(Boolean) : [],
+      variants: normalizeVariantsForPayload(
+        formData.variants,
+        formData.sellingPrice,
+        formData.mrpPrice,
+        formData.stock
+      ),
+      warranty: formData.hasWarranty ? (formData.warranty || '').trim() : '',
+      deliveryInfo: {
+        standardDays: (formData.deliveryDays || '3 - 5 Business Days').trim(),
+        dispatchTime: (formData.dispatchTime || 'Dispatched within 24 Hours').trim(),
+        shippingFee: (formData.shippingFee || 'FREE Delivery').trim()
       },
-      specifications: {
-        material: formData.material,
-        pipeSize: formData.pipeSize,
-        flowRate: formData.flowRate
-      },
+      specs: builtSpecs,
+      specifications: builtSpecs,
       returnPolicy: {
         returnType: (formData.allowedReturnTypes?.includes('NO_RETURN') ? 'NO_RETURN' : formData.allowedReturnTypes?.[0]) || formData.returnType || 'RETURN_AND_REFUND',
         allowedReturnTypes: formData.allowedReturnTypes?.length ? formData.allowedReturnTypes : [formData.returnType || 'RETURN_AND_REFUND'],
@@ -435,7 +513,7 @@ export default function EditProduct() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png, image/jpeg, image/webp"
+                accept="image/*"
                 multiple
                 onChange={handleFileChange}
                 className="hidden"
@@ -464,22 +542,76 @@ export default function EditProduct() {
                 </div>
               </div>
 
+              {/* Add Photo by Image URL / Link */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-[#151D18] block">
+                  Or Add Photo by Image Link (URL)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={imageUrlInput}
+                    onChange={(e) => {
+                      setImageUrlInput(e.target.value);
+                      if (imageUrlError) setImageUrlError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddImageUrl();
+                      }
+                    }}
+                    placeholder="https://example.com/product-photo.jpg"
+                    className="flex-1 h-10 px-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-xs sm:text-sm text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E]"
+                  />
+                  <button
+                    type="button"
+                    disabled={isCheckingImageUrl}
+                    onClick={handleAddImageUrl}
+                    className="px-4 h-10 rounded-xl bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold cursor-pointer shrink-0 transition-colors disabled:opacity-60"
+                  >
+                    {isCheckingImageUrl ? 'Checking...' : 'Add Link'}
+                  </button>
+                </div>
+                {imageUrlError && (
+                  <p className="text-[11px] text-red-600 font-medium">{imageUrlError}</p>
+                )}
+              </div>
+
               {/* Uploaded Previews */}
               {formData.images.length > 0 && (
                 <div className="grid grid-cols-3 gap-3 pt-1">
                   {formData.images.map((img, idx) => (
                     <div key={idx} className="relative group rounded-xl overflow-hidden bg-neutral-100 border border-[#C1C8C2]/40 aspect-square">
-                      <img 
-                        src={img} 
-                        alt={`Preview ${idx}`} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
+                      {failedPreviewUrls[img] ? (
+                        <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-rose-50 text-rose-700 text-[10px] font-semibold">
+                          <span>Image link failed to load</span>
+                        </div>
+                      ) : (
+                        <img
+                          src={img}
+                          alt={`Preview ${idx}`}
+                          referrerPolicy="no-referrer"
+                          onError={() => setFailedPreviewUrls((prev) => ({ ...prev, [img]: true }))}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      )}
                       {idx === 0 && (
                         <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-[#012D1D] text-white text-[9px] font-bold uppercase tracking-wider">
                           Primary
                         </div>
                       )}
-                      <div className="absolute inset-0 bg-[#012D1D]/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <div className="absolute inset-0 bg-[#012D1D]/45 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5">
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetPrimaryImage(idx)}
+                            className="px-2 py-1 rounded-lg bg-white text-[#012D1D] hover:bg-[#EDF6ED] text-[10px] font-bold shadow-sm cursor-pointer"
+                            title="Make primary photo"
+                          >
+                            Primary
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleRemoveImage(idx)}
@@ -544,53 +676,10 @@ export default function EditProduct() {
                 </div>
               </div>
 
-              {/* Technical Specifications Accordion */}
-              <div className="rounded-xl bg-[#EDF6ED]/70 border border-[#C1C8C2]/40 p-4">
-                <button
-                  type="button"
-                  onClick={() => setSpecsOpen(!specsOpen)}
-                  className="w-full flex items-center justify-between text-left cursor-pointer"
-                >
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#2C694E]" />
-                    <span className="text-xs font-bold text-[#151D18]">Technical Specifications</span>
-                  </div>
-                  {specsOpen ? <ChevronUp className="w-4 h-4 text-[#717973]" /> : <ChevronDown className="w-4 h-4 text-[#717973]" />}
-                </button>
-
-                {specsOpen && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 mt-3 border-t border-[#C1C8C2]/40">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[11px] font-semibold text-[#151D18]">Material</label>
-                      <input
-                        type="text"
-                        value={formData.material}
-                        onChange={(e) => setFormData({ ...formData, material: e.target.value })}
-                        className="h-9 px-2.5 rounded-lg bg-white border border-[#C1C8C2]/40 text-xs text-[#151D18]"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[11px] font-semibold text-[#151D18]">Pipe Size / Dimension</label>
-                      <input
-                        type="text"
-                        value={formData.pipeSize}
-                        onChange={(e) => setFormData({ ...formData, pipeSize: e.target.value })}
-                        className="h-9 px-2.5 rounded-lg bg-white border border-[#C1C8C2]/40 text-xs text-[#151D18]"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[11px] font-semibold text-[#151D18]">Flow Rate / Capacity</label>
-                      <input
-                        type="text"
-                        value={formData.flowRate}
-                        onChange={(e) => setFormData({ ...formData, flowRate: e.target.value })}
-                        className="h-9 px-2.5 rounded-lg bg-white border border-[#C1C8C2]/40 text-xs text-[#151D18]"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
             </section>
+
+            {/* Flipkart-Style Brand, Highlights, Specs, Delivery Period, Optional Warranty & Order Control */}
+            <DealerProductExtraSections formData={formData} setFormData={setFormData} />
 
             {/* Pricing & Stock */}
             <section className="bg-white border border-[#C1C8C2]/40 rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col gap-4">

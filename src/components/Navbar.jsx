@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { 
   ArrowRight, 
   HelpCircle, 
@@ -39,6 +39,7 @@ const DEFAULT_NAV_CATEGORIES = [
 
 export default function Navbar({ darkText = false }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
@@ -129,6 +130,33 @@ export default function Navbar({ darkText = false }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Detect active category route so search is scoped inside category pages & global on Home
+  const scopedCategory = useMemo(() => {
+    const p = (location.pathname || '').toLowerCase();
+    if (p.startsWith('/agriculture')) {
+      return { key: 'agriculture', name: 'Agriculture & Farming', label: 'Agriculture' };
+    }
+    if (p.startsWith('/electronics')) {
+      return { key: 'electronics', name: 'Electronics & Gadgets', label: 'Electronics' };
+    }
+    if (p.startsWith('/automotive')) {
+      return { key: 'automotive', name: 'Automotive & Spare Parts', label: 'Automotive' };
+    }
+    if (p.startsWith('/groceries')) {
+      return { key: 'groceries', name: 'Groceries', label: 'Groceries' };
+    }
+    if (p.startsWith('/category/')) {
+      const slug = p.replace('/category/', '').split('/')[0];
+      const matched = categories.find((c) => (c.slug || '').toLowerCase() === slug);
+      return {
+        key: resolveBuiltInCategoryKey(slug, matched?.icon) || slug,
+        name: matched?.name || slug,
+        label: matched?.name || slug
+      };
+    }
+    return null;
+  }, [location.pathname, categories]);
+
   // Live debounced product search
   useEffect(() => {
     const q = searchQuery.trim();
@@ -141,12 +169,28 @@ export default function Navbar({ darkText = false }) {
     let cancelled = false;
     setIsSearching(true);
     const timer = setTimeout(() => {
+      const params = { q, search: q, limit: 8 };
+      if (scopedCategory?.name) {
+        params.category = scopedCategory.name;
+      }
+
       productsApi
-        .getAll({ search: q, limit: 8 })
+        .getAll(params)
         .then((res) => {
           if (cancelled) return;
           const raw = Array.isArray(res) ? res : res?.products || res?.data || [];
-          setSearchResults(raw.slice(0, 8));
+          const filtered = scopedCategory
+            ? raw.filter((item) => {
+                const itemCatKey = resolveBuiltInCategoryKey(item.categoryName || item.category || '');
+                const itemCatName = String(item.categoryName || item.category || '').toLowerCase();
+                return (
+                  (scopedCategory.key && itemCatKey === scopedCategory.key) ||
+                  itemCatName.includes(scopedCategory.label.toLowerCase()) ||
+                  itemCatName.includes(scopedCategory.name.toLowerCase())
+                );
+              })
+            : raw;
+          setSearchResults(filtered.slice(0, 8));
         })
         .catch(() => {
           if (!cancelled) setSearchResults([]);
@@ -160,7 +204,7 @@ export default function Navbar({ darkText = false }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [searchQuery]);
+  }, [searchQuery, scopedCategory]);
 
   const getProductDetailUrl = (product) => {
     const pid = product.id || product._id;
@@ -214,10 +258,10 @@ export default function Navbar({ darkText = false }) {
     <header className="w-full relative z-[100]">
       <nav 
         aria-label="Main Navigation" 
-        className="w-full bg-transparent py-4 sm:py-5 px-4 sm:px-6 md:px-10 lg:px-16 max-w-[1440px] mx-auto flex items-center justify-between"
+        className="w-full bg-transparent py-4 sm:py-5 px-4 sm:px-6 md:px-10 lg:px-16 max-w-[1440px] mx-auto flex items-center justify-between gap-3 lg:gap-4"
       >
         {/* Brand Logo & Desktop Categories Dropdown */}
-        <div className="flex items-center gap-4 sm:gap-6">
+        <div className="flex items-center gap-3 sm:gap-5 shrink-0">
           <Link 
             to="/" 
             className={`font-extrabold text-[26px] sm:text-[30px] md:text-[32px] tracking-[-0.03em] font-sans select-none hover:opacity-95 transition-opacity focus:outline-none ${
@@ -280,11 +324,13 @@ export default function Navbar({ darkText = false }) {
         </div>
 
         {/* Desktop Product Search Bar (>= md) */}
-        <div ref={desktopSearchRef} className="hidden md:block relative flex-1 max-w-md mx-4 lg:mx-6">
-          <form onSubmit={handleSearchSubmit} className="relative">
+        <div ref={desktopSearchRef} className="hidden md:block relative flex-1 min-w-0">
+          <form onSubmit={handleSearchSubmit} className="relative group">
             <Search
-              className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
-                darkText ? 'text-neutral-400' : 'text-white/65'
+              className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors z-10 ${
+                darkText
+                  ? 'text-neutral-500 group-focus-within:text-[#1B4332]'
+                  : 'text-white/75 group-focus-within:text-neutral-600'
               }`}
             />
             <input
@@ -295,12 +341,12 @@ export default function Navbar({ darkText = false }) {
                 setSearchQuery(e.target.value);
                 setSearchFocused(true);
               }}
-              placeholder="Search products, brands..."
+              placeholder={scopedCategory ? `Search in ${scopedCategory.label}...` : 'Search products, brands...'}
               aria-label="Search products"
               className={`w-full h-10 pl-10 pr-8 rounded-full text-xs sm:text-[13px] font-medium outline-none transition-all border ${
                 darkText
                   ? 'bg-neutral-100/90 border-neutral-200 text-neutral-900 placeholder:text-neutral-500 focus:bg-white focus:border-[#1B4332]'
-                  : 'bg-white/12 border-white/20 text-white placeholder:text-white/65 focus:bg-white focus:text-neutral-900 focus:placeholder:text-neutral-400 focus:border-white'
+                  : 'bg-white/12 border-white/20 text-white placeholder:text-white/70 focus:bg-white focus:text-neutral-900 focus:placeholder:text-neutral-400 focus:border-white'
               }`}
             />
             {searchQuery && (
@@ -503,28 +549,6 @@ export default function Navbar({ darkText = false }) {
                     </Link>
                   </div>
 
-                  {/* Marketplace Categories */}
-                  <div className="py-1 border-t border-neutral-100 max-h-[220px] overflow-y-auto">
-                    <div className="px-4 py-1 text-[10px] font-mono font-bold uppercase text-neutral-400">
-                      Explore Categories
-                    </div>
-                    {categories.map((cat) => {
-                      const Icon = getCategoryIcon(cat.slug, cat.icon);
-                      const url = getCategoryUrl(cat.slug);
-                      return (
-                        <Link
-                          key={cat.id || cat._id || cat.slug}
-                          to={url}
-                          onClick={() => setAccountDropdownOpen(false)}
-                          className="flex items-center gap-2 px-4 py-2 text-xs text-neutral-700 hover:bg-[#F8FAF8] hover:text-[#1B4332] transition-colors font-medium"
-                        >
-                          <Icon className="w-3.5 h-3.5 text-[#52B788] shrink-0" />
-                          <span className="truncate">{cat.name}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-
                   {/* Sign Out Action */}
                   <div className="pt-1 border-t border-neutral-100">
                     <button
@@ -675,7 +699,7 @@ export default function Navbar({ darkText = false }) {
                 setSearchQuery(e.target.value);
                 setSearchFocused(true);
               }}
-              placeholder="Search products, brands..."
+              placeholder={scopedCategory ? `Search in ${scopedCategory.label}...` : 'Search products, brands...'}
               aria-label="Search products mobile"
               className="w-full h-11 pl-10 pr-9 rounded-xl bg-white border border-neutral-200 text-sm font-medium text-neutral-900 placeholder:text-neutral-400 outline-none shadow-lg"
             />

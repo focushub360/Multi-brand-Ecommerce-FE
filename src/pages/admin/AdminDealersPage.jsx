@@ -13,7 +13,7 @@ import {
 import {
   Store, Search, CheckCircle2, Clock,
   Building2, MapPin, FileText, CreditCard, Eye, X, UserCheck, Ban,
-  Unlock, Lock, PackageCheck, AlertCircle
+  Unlock, Lock, PackageCheck, AlertCircle, Copy, KeyRound, Check
 } from 'lucide-react';
 
 export default function AdminDealersPage() {
@@ -48,6 +48,20 @@ export default function AdminDealersPage() {
 
   // Approve & Verify KYC Loading State
   const [approvingDealerId, setApprovingDealerId] = useState(null);
+  const [copiedCodeId, setCopiedCodeId] = useState(null);
+
+  const handleCopyTempCode = async (code, dealerId, e) => {
+    if (e) e.stopPropagation();
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCodeId(dealerId);
+      showToast(`Verification code "${code}" copied to clipboard.`);
+      setTimeout(() => setCopiedCodeId((prev) => (prev === dealerId ? null : prev)), 2500);
+    } catch {
+      showToast(`Verification code: ${code}`);
+    }
+  };
   const [verifyingDealerId, setVerifyingDealerId] = useState(null);
 
   const showToast = (msg) => {
@@ -185,7 +199,12 @@ export default function AdminDealersPage() {
     setApprovingDealerId(id);
     try {
       const result = await adminApi.approveDealer(id, { notes: 'Approved via Super Admin Review' });
-      showToast(result?.message || 'Dealer application approved.');
+      const issuedCode = result?.temporaryPasswordCode || result?.temporaryPassword || result?.data?.temporaryPasswordCode || '';
+      showToast(
+        issuedCode
+          ? `Dealer approved! Verification code: ${issuedCode}`
+          : result?.message || 'Dealer application approved.'
+      );
       await loadDealers();
       setIsDetailOpen(false);
     } catch (err) {
@@ -673,6 +692,22 @@ export default function AdminDealersPage() {
                               <Lock className="w-2.5 h-2.5" /> Hold
                             </span>
                           )}
+                          {dealer.temporaryPasswordCode && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleCopyTempCode(dealer.temporaryPasswordCode, dealer.id, e)}
+                              title="Click to copy dealer setup verification code"
+                              className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-[#012D1D] bg-[#E8F5E9] hover:bg-[#D4EDDA] px-2 py-0.5 rounded border border-[#AEEECB] cursor-pointer transition-colors"
+                            >
+                              <KeyRound className="w-2.5 h-2.5 text-[#1B4332]" />
+                              <span>{dealer.temporaryPasswordCode}</span>
+                              {copiedCodeId === dealer.id ? (
+                                <Check className="w-2.5 h-2.5 text-emerald-700" />
+                              ) : (
+                                <Copy className="w-2.5 h-2.5 text-[#2C694E]" />
+                              )}
+                            </button>
+                          )}
                         </div>
                       </td>
 
@@ -909,6 +944,46 @@ export default function AdminDealersPage() {
                   <p className="text-xs text-rose-700 leading-relaxed font-medium pl-5">
                     {selectedDealer.rejectionReason || 'Commercial documentation requirements were not satisfied or incomplete.'}
                   </p>
+                </div>
+              )}
+
+              {/* Active Dealer Verification / Setup Code Banner */}
+              {selectedDealer.temporaryPasswordCode && (
+                <div className="p-4 rounded-2xl bg-[#F3FCF3] border border-[#AEEECB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold text-[#012D1D] text-xs">
+                      <KeyRound className="w-4 h-4 text-[#1B4332]" />
+                      <span>Dealer Verification &amp; Setup Code (Emailed)</span>
+                    </div>
+                    <p className="text-[11px] text-[#3F4943]">
+                      Share this one-time temporary password with the dealer if they did not receive the email.
+                      {selectedDealer.temporaryPasswordExpiry && (
+                        <> Expires: <strong>{new Date(selectedDealer.temporaryPasswordExpiry).toLocaleString('en-IN')}</strong>.</>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <code className="px-3 py-1.5 rounded-xl bg-white border border-[#C1C8C2] font-mono font-black text-sm tracking-wider text-[#012D1D]">
+                      {selectedDealer.temporaryPasswordCode}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={(e) => handleCopyTempCode(selectedDealer.temporaryPasswordCode, selectedDealer.id, e)}
+                      className="px-3 py-1.5 rounded-xl bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      {copiedCodeId === selectedDealer.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               )}
 

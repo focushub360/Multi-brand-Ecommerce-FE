@@ -148,19 +148,6 @@ export default function DealerHeader({ onToggleMobile }) {
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-        {/* Quick Link to Customer Marketplace */}
-        <Link
-          to="/agriculture"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold text-[#2C694E] hover:text-[#012D1D] bg-[#AEEECB]/30 hover:bg-[#AEEECB]/50 px-3 py-1.5 rounded-lg transition-colors"
-          title="Open GROVE Customer Marketplace in new tab"
-        >
-          <Store className="w-3.5 h-3.5" />
-          <span>Marketplace</span>
-          <ExternalLink className="w-3 h-3 text-[#2C694E]/70" />
-        </Link>
-
         {/* Notification Bell with Latest 5 Unread Dealer Notifications */}
         <div className="relative" ref={notifRef}>
           <button

@@ -5,10 +5,10 @@ import {
   Heart, 
   ShoppingCart, 
   Check, 
-  Eye,
   Ban
 } from 'lucide-react';
 import { formatPrice } from '../../utils/formatters';
+import { getCategoryCardTheme } from '../../utils/categoryRouting';
 
 export default function AutomotiveProductCard({
   product,
@@ -23,6 +23,8 @@ export default function AutomotiveProductCard({
   const isOutOfStock = product.stock !== undefined
     ? Number(product.stock) <= 0
     : (product.stockStatus === 'Out of Stock' || product.status === 'Draft' || product.inStock === false);
+  const isOrdersStopped = product.isAcceptingOrders === false;
+  const isUnavailable = isOutOfStock || isOrdersStopped;
 
   const handleImageError = () => {
     setImgSrc(product.fallbackImage || '/images/card-automotive.png');
@@ -31,7 +33,7 @@ export default function AutomotiveProductCard({
   const handleAddToCart = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isOutOfStock) return;
+    if (isUnavailable) return;
     if (onAddToCart) {
       const added = onAddToCart(product);
       if (added !== false) {
@@ -52,8 +54,13 @@ export default function AutomotiveProductCard({
   const savings = product.savings || (product.originalPrice ? product.originalPrice - product.price : 0);
   const productUrl = product.productUrl || `/automotive/product/${product.id}`;
 
+  const cardTheme = getCategoryCardTheme('automotive');
+
   return (
-    <article className="bg-white rounded-[20px] p-3.5 sm:p-4 flex flex-col justify-between h-full shadow-[0_2px_12px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_28px_rgba(27,67,50,0.12)] hover:-translate-y-1 transition-all duration-300 border border-neutral-200/80 group select-none relative">
+    <article
+      style={{ backgroundColor: cardTheme.bg, borderColor: cardTheme.border }}
+      className="rounded-[20px] p-3.5 sm:p-4 flex flex-col justify-between h-full shadow-[0_2px_12px_rgba(0,0,0,0.04)] hover:shadow-[0_12px_28px_rgba(168,36,32,0.12)] hover:-translate-y-1 transition-all duration-300 border group select-none relative"
+    >
       <div>
         {/* Top Bar: Discount / Stock Status Badge & Wishlist Heart */}
         <div className="flex items-center justify-between w-full relative z-10 min-h-[22px] mb-1.5">
@@ -84,11 +91,15 @@ export default function AutomotiveProductCard({
               e.stopPropagation();
               if (onToggleWishlist) onToggleWishlist(product.id);
             }}
-            className="text-neutral-400 hover:text-[#FF383F] transition-all p-1.5 rounded-full hover:bg-neutral-50 active:scale-90 cursor-pointer focus:outline-none"
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-90 cursor-pointer focus:outline-none shrink-0 ${
+              isWishlisted
+                ? 'bg-rose-50 text-[#FF383F] hover:bg-rose-100'
+                : 'bg-white/90 text-neutral-500 hover:bg-rose-50 hover:text-[#FF383F]'
+            }`}
           >
             <Heart
-              className={`w-4 h-4 stroke-[1.8] transition-colors ${
-                isWishlisted ? 'fill-[#FF383F] text-[#FF383F]' : 'text-neutral-400'
+              className={`w-[18px] h-[18px] stroke-[2] transition-colors ${
+                isWishlisted ? 'fill-[#FF383F] text-[#FF383F]' : ''
               }`}
             />
           </button>
@@ -98,7 +109,7 @@ export default function AutomotiveProductCard({
         <Link
           to={productUrl}
           onClick={handleCardClick}
-          className="w-full h-[150px] sm:h-[165px] flex items-center justify-center my-1 overflow-hidden rounded-[14px] bg-[#F8FAF8] p-3 cursor-pointer relative group-hover:bg-[#1B4332]/5 transition-colors block"
+          className="w-full h-[150px] sm:h-[165px] flex items-center justify-center my-1 overflow-hidden rounded-[14px] bg-white/95 border border-white/80 p-3 cursor-pointer relative transition-colors block"
         >
           <img
             src={imgSrc}
@@ -110,8 +121,8 @@ export default function AutomotiveProductCard({
 
           {/* Quick View Pill on Hover */}
           <div className="absolute inset-0 bg-neutral-900/15 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-            <span className="bg-white/95 text-[#081C15] text-[11px] font-bold px-3 py-1 rounded-full shadow-md flex items-center gap-1.5">
-              <Eye className="w-3 h-3" /> View Product
+            <span className="bg-white/95 text-[#081C15] text-[11px] font-bold px-3 py-1 rounded-full shadow-md">
+              View Product
             </span>
           </div>
         </Link>
@@ -120,7 +131,10 @@ export default function AutomotiveProductCard({
         <div className="mt-2 flex flex-col">
           {/* Category Tag & Rating */}
           <div className="flex items-center justify-between gap-1 mb-1">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#1B4332] bg-[#E9F3ED] px-2 py-0.5 rounded-full truncate max-w-[65%]">
+            <span
+              style={{ backgroundColor: cardTheme.pillBg, color: cardTheme.pillText }}
+              className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full truncate max-w-[65%]"
+            >
               {product.subcategory || product.category}
             </span>
 
@@ -146,7 +160,7 @@ export default function AutomotiveProductCard({
           </Link>
 
           {/* Price, Original Price and Savings */}
-          <div className="mt-2 pt-1 border-t border-neutral-100">
+          <div className="mt-2 pt-1">
             <div className="flex items-baseline gap-2 flex-wrap">
               <span className="text-base sm:text-lg font-black text-[#081C15]">
                 {formatPrice(product.price)}
@@ -167,25 +181,26 @@ export default function AutomotiveProductCard({
         </div>
       </div>
 
-      {/* Add to Cart & View Details Action Row */}
-      <div className="mt-3.5 pt-2 border-t border-neutral-100 flex items-center gap-2">
-        {isOutOfStock ? (
+      {/* Add to Cart Action Row */}
+      <div className="mt-3.5 pt-2 flex items-center">
+        {isUnavailable ? (
           <button
             type="button"
             disabled
-            className="flex-1 py-2 px-3 rounded-[12px] text-xs font-bold bg-neutral-100 text-neutral-400 border border-neutral-200 cursor-not-allowed flex items-center justify-center gap-1.5 shadow-none"
+            className="w-full py-2.5 px-3 rounded-[12px] text-xs font-bold bg-neutral-100 text-neutral-400 border border-neutral-200 cursor-not-allowed flex items-center justify-center gap-1.5 shadow-none"
           >
             <Ban className="w-3.5 h-3.5 text-neutral-400" />
-            <span>Out of Stock</span>
+            <span>{isOrdersStopped && !isOutOfStock ? 'Orders Paused' : 'Out of Stock'}</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={handleAddToCart}
-            className={`flex-1 py-2 px-3 rounded-[12px] text-xs font-bold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs active:scale-[0.98] ${
+            style={!isAdded ? { backgroundColor: cardTheme.accentBg } : undefined}
+            className={`w-full py-2.5 px-3 rounded-[12px] text-xs font-bold transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs active:scale-[0.98] ${
               isAdded
                 ? 'bg-emerald-600 text-white'
-                : 'bg-[#1B4332] hover:bg-[#081C15] text-white hover:shadow-xs'
+                : 'text-white hover:opacity-90 hover:shadow-xs'
             }`}
           >
             {isAdded ? (
@@ -201,15 +216,6 @@ export default function AutomotiveProductCard({
             )}
           </button>
         )}
-
-        <Link
-          to={productUrl}
-          onClick={handleCardClick}
-          aria-label={`View details for ${product.name}`}
-          className="w-8 h-8 rounded-[12px] border border-neutral-200 bg-[#F8FAF8] hover:bg-[#1B4332]/10 hover:text-[#1B4332] text-neutral-700 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-        >
-          <Eye className="w-3.5 h-3.5" />
-        </Link>
       </div>
     </article>
   );

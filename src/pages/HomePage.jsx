@@ -9,6 +9,7 @@ import MarketplaceSupportSection from '../components/MarketplaceSupportSection';
 import Footer from '../components/Footer';
 import { productsApi, categoriesApi } from '../services/apiClient.js';
 import { resolveBuiltInCategoryKey, getBuiltInCategoryPath } from '../utils/categoryRouting';
+import { getStoredUserLocation } from '../utils/locationStorage';
 
 const KNOWN_CONFIGS = {
   agriculture: {
@@ -66,14 +67,33 @@ const EXTRA_PALETTES = [
 
 export default function HomePage() {
   const [sections, setSections] = useState([]);
+  const [userLocation, setUserLocation] = useState(() => getStoredUserLocation());
+
+  useEffect(() => {
+    const handleLocationUpdate = (event) => {
+      setUserLocation(event?.detail ?? getStoredUserLocation());
+    };
+    window.addEventListener('grove:location-updated', handleLocationUpdate);
+    return () => window.removeEventListener('grove:location-updated', handleLocationUpdate);
+  }, []);
 
   useEffect(() => {
     document.title = 'GROVE - Online Multi-Category Marketplace';
     let isMounted = true;
 
+    const productParams = {
+      limit: 100,
+      ...(userLocation ? {
+        ...(userLocation.city ? { city: userLocation.city } : {}),
+        ...(userLocation.pincode ? { pincode: userLocation.pincode } : {}),
+        lat: userLocation.lat,
+        lng: userLocation.lng
+      } : {})
+    };
+
     Promise.allSettled([
       categoriesApi.getAll(),
-      productsApi.getAll({ limit: 100 })
+      productsApi.getAll(productParams)
     ]).then(([catsResult, prodsResult]) => {
       if (!isMounted) return;
 
@@ -144,7 +164,7 @@ export default function HomePage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [userLocation]);
 
   return (
     <main className="min-h-screen bg-[#FAF9F6] text-neutral-900 overflow-x-hidden font-sans">

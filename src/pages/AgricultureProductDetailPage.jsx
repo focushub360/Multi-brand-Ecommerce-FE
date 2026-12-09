@@ -35,6 +35,7 @@ export default function AgricultureProductDetailPage() {
   const [liveProduct, setLiveProduct] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [catalogList, setCatalogList] = useState([]);
+  const [selectedVariantLabel, setSelectedVariantLabel] = useState('');
   const reviewsRef = useRef(null);
 
   // Fetch live product from MongoDB by ID or Slug
@@ -49,19 +50,37 @@ export default function AgricultureProductDetailPage() {
 
     productsApi.getByIdOrSlug(productId)
       .then((serverProd) => {
-        if (mounted && serverProd) {
-          const normalized = {
-            ...serverProd,
-            id: serverProd.id || serverProd._id,
-            originalPrice: serverProd.originalPrice || serverProd.mrp || serverProd.price,
-            category: serverProd.subcategory || serverProd.categoryName || 'Agriculture',
-            inStock: (serverProd.stock !== undefined ? serverProd.stock > 0 : true) && serverProd.inStock !== false,
-            seller: serverProd.seller || { name: serverProd.dealer?.businessName || serverProd.dealerName || 'GROVE Authorized Dealer' },
-            returnPolicy: serverProd.returnPolicy,
-            images: serverProd.images?.length > 0 ? serverProd.images : [serverProd.image]
-          };
-          setLiveProduct(normalized);
-        }
+        if (!mounted || !serverProd) return;
+        const catName = serverProd.categoryName || (typeof serverProd.category === 'object' ? serverProd.category?.name : serverProd.category) || 'Agriculture & Farming';
+        const normalized = {
+          ...serverProd,
+          id: serverProd.id || serverProd._id,
+          categoryName: catName,
+          originalPrice: serverProd.originalPrice || serverProd.mrp || serverProd.price,
+          category: serverProd.subcategory || catName,
+          inStock: (serverProd.stock !== undefined ? serverProd.stock > 0 : true) && serverProd.inStock !== false,
+          seller: serverProd.seller || { name: serverProd.dealer?.businessName || serverProd.dealerName || 'GROVE Authorized Dealer' },
+          returnPolicy: serverProd.returnPolicy,
+          images: serverProd.images?.length > 0 ? serverProd.images : [serverProd.image]
+        };
+        setLiveProduct(normalized);
+
+        productsApi.getAll({ category: catName, limit: 12 })
+          .then((res) => {
+            if (!mounted) return;
+            const prods = res?.products || (Array.isArray(res) ? res : []);
+            setCatalogList(prods.map((p) => ({
+              ...p,
+              id: p.id || p._id,
+              categoryName: p.categoryName || catName,
+              originalPrice: p.originalPrice || p.mrp || p.price,
+              category: p.subcategory || p.categoryName || catName,
+              inStock: (p.stock !== undefined ? p.stock > 0 : true) && p.inStock !== false,
+              seller: p.seller || { name: p.dealer?.businessName || p.dealerName || 'GROVE Authorized Dealer' },
+              images: p.images?.length > 0 ? p.images : [p.image]
+            })));
+          })
+          .catch(() => {});
       })
       .catch((err) => {
         console.warn('Backend agriculture detail fetch warning:', err.message);
@@ -69,22 +88,6 @@ export default function AgricultureProductDetailPage() {
       .finally(() => {
         if (mounted) setIsLoading(false);
       });
-
-    productsApi.getAll({ category: 'Agriculture & Farming', limit: 12 })
-      .then((res) => {
-        if (!mounted) return;
-        const prods = res?.products || (Array.isArray(res) ? res : []);
-        setCatalogList(prods.map((p) => ({
-          ...p,
-          id: p.id || p._id,
-          originalPrice: p.originalPrice || p.mrp || p.price,
-          category: p.subcategory || p.categoryName || 'Agriculture',
-          inStock: (p.stock !== undefined ? p.stock > 0 : true) && p.inStock !== false,
-          seller: p.seller || { name: p.dealer?.businessName || p.dealerName || 'GROVE Authorized Dealer' },
-          images: p.images?.length > 0 ? p.images : [p.image]
-        })));
-      })
-      .catch(() => {});
 
     return () => {
       mounted = false;
@@ -140,6 +143,30 @@ export default function AgricultureProductDetailPage() {
     }
   }, [product, catalogList]);
 
+  const activeProduct = useMemo(() => {
+    if (!product) return null;
+    const variants = Array.isArray(product.variants) ? product.variants : [];
+    if (variants.length === 0) return product;
+    const matched =
+      (selectedVariantLabel && variants.find((v) => v.label === selectedVariantLabel)) ||
+      variants.find((v) => v.isDefault) ||
+      variants[0];
+    const vPrice = Number(matched.price ?? product.price);
+    const vMrp = Number(matched.mrp ?? product.mrp ?? vPrice);
+    const vStock = Number(matched.stock ?? product.stock ?? 0);
+    return {
+      ...product,
+      variantLabel: matched.label,
+      price: vPrice,
+      originalPrice: vMrp,
+      savings: vMrp > vPrice ? vMrp - vPrice : 0,
+      discount: vMrp > vPrice ? `${Math.round(((vMrp - vPrice) / vMrp) * 100)}% OFF` : product.discount,
+      stock: vStock,
+      stockStatus: vStock <= 0 ? 'Out of Stock' : vStock <= 10 ? 'Limited Stock' : 'In Stock',
+      inStock: vStock > 0
+    };
+  }, [product, selectedVariantLabel]);
+
   // Handler for Back navigation with fallback to category catalogue
   const handleBack = () => {
     goBackOrFallback(navigate, '/agriculture');
@@ -154,7 +181,7 @@ export default function AgricultureProductDetailPage() {
 
   // Handler for Buy Now (fast-track checkout without adding to cart)
   const handleBuyNow = (prod, quantity) => {
-    if (Number(prod?.stock) <= 0 || prod?.stockStatus === 'Out of Stock' || prod?.status === 'Draft' || prod?.inStock === false) return;
+    if (prod?.isAcceptingOrders === false || Number(prod?.stock) <= 0 || prod?.stockStatus === 'Out of Stock' || prod?.status === 'Draft' || prod?.inStock === false) return;
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
     if (!isCustomerAuthenticated()) {
       setPendingAction({
@@ -283,21 +310,23 @@ export default function AgricultureProductDetailPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
             {/* Left Column: Image Gallery */}
             <div className="lg:col-span-5 w-full">
-              <ProductImageGallery product={product} />
+              <ProductImageGallery product={activeProduct} />
             </div>
 
             {/* Middle Column: Product Information */}
             <div className="lg:col-span-4 w-full">
               <ProductInfoColumn 
-                product={product} 
-                onJumpToReviews={handleJumpToReviews} 
+                product={activeProduct} 
+                onJumpToReviews={handleJumpToReviews}
+                selectedVariantLabel={activeProduct?.variantLabel || ''}
+                onSelectVariant={setSelectedVariantLabel}
               />
             </div>
 
             {/* Right Column: Sticky Purchase Panel */}
             <div className="lg:col-span-3 w-full lg:sticky lg:top-20 lg:self-start">
               <ProductPurchasePanel
-                product={product}
+                product={activeProduct}
                 isWishlisted={isWishlisted(product.id)}
                 onToggleWishlist={toggleWishlist}
                 onAddToCart={addToCart}
@@ -386,9 +415,10 @@ export default function AgricultureProductDetailPage() {
 
       {/* Floating Cart Indicator */}
       {totalCartCount > 0 && (
-        <aside 
-          aria-label="Shopping Cart Summary"
-          className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 bg-[#081C15] text-white rounded-full pl-3.5 sm:pl-4 pr-4 sm:pr-5 py-2 sm:py-2.5 shadow-2xl border border-[#52B788]/40 flex items-center gap-2.5 sm:gap-3 animate-in slide-in-from-bottom-4 duration-300 select-none"
+        <Link
+          to="/cart"
+          aria-label="View Shopping Cart"
+          className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 bg-[#081C15] hover:bg-[#1B4332] active:scale-95 transition-all text-white rounded-full pl-3.5 sm:pl-4 pr-4 sm:pr-5 py-2 sm:py-2.5 shadow-2xl border border-[#52B788]/40 flex items-center gap-2.5 sm:gap-3 animate-in slide-in-from-bottom-4 duration-300 select-none cursor-pointer"
         >
           <div className="relative">
             <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 text-[#52B788]" />
@@ -399,7 +429,7 @@ export default function AgricultureProductDetailPage() {
           <span className="text-[11px] sm:text-xs font-bold">
             {totalCartCount} {totalCartCount === 1 ? 'item' : 'items'} in cart
           </span>
-        </aside>
+        </Link>
       )}
 
       {/* Toast Notification when item added to cart */}

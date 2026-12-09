@@ -21,6 +21,7 @@ import {
   executePendingAction 
 } from '../utils/auth';
 import { setStoredAdmin } from '../utils/adminAuth';
+import { authApi } from '../services/apiClient';
 import CategoryShowcase from '../components/auth/CategoryShowcase';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -37,11 +38,19 @@ export default function LoginPage() {
   const [authError, setAuthError] = useState('');
   const [loginSuccess, setLoginSuccess] = useState(null);
 
-  // Forgot Password Modal State
+  // Forgot Password Modal State ('email' | 'code' | 'reset' | 'success')
   const [forgotModalOpen, setForgotModalOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState('email');
   const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotCode, setForgotCode] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
+  const [showForgotNewPw, setShowForgotNewPw] = useState(false);
+  const [showForgotConfirmPw, setShowForgotConfirmPw] = useState(false);
+  const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState('');
-  const [forgotSuccess, setForgotSuccess] = useState(false);
+  const [forgotNotFound, setForgotNotFound] = useState(false);
+  const [forgotInfo, setForgotInfo] = useState('');
 
   useEffect(() => {
     document.title = 'Sign In | GROVE Marketplace';
@@ -186,10 +195,22 @@ export default function LoginPage() {
     }
   };
 
-  // Handle forgot password submit
-  const handleForgotSubmit = (e) => {
+  const forgotPasswordRules = {
+    minLength: forgotNewPassword.length >= 8,
+    hasUpper: /[A-Z]/.test(forgotNewPassword),
+    hasLower: /[a-z]/.test(forgotNewPassword),
+    hasNumber: /\d/.test(forgotNewPassword),
+    hasSpecial: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>/?`~]/.test(forgotNewPassword),
+    matches: Boolean(forgotConfirmPassword) && forgotNewPassword === forgotConfirmPassword
+  };
+  const isForgotPasswordValid = Object.values(forgotPasswordRules).every(Boolean);
+
+  // Step 1: Validate email & check DB before sending 6-digit code
+  const handleForgotSubmit = async (e) => {
     e.preventDefault();
     setForgotError('');
+    setForgotNotFound(false);
+    setForgotInfo('');
 
     const trimmed = forgotEmail.trim();
     if (!trimmed) {
@@ -203,14 +224,83 @@ export default function LoginPage() {
       return;
     }
 
-    setForgotSuccess(true);
+    setForgotLoading(true);
+    try {
+      const res = await authApi.sendForgotPasswordCode(trimmed);
+      setForgotEmail(trimmed);
+      setForgotInfo(res?.message || `Verification code sent to ${trimmed}.`);
+      setForgotStep('code');
+    } catch (err) {
+      if (err?.status === 404) {
+        setForgotNotFound(true);
+        setForgotError(err.message || 'Invalid mail — no account found. Try signing up.');
+      } else {
+        setForgotError(err?.message || 'Unable to send verification code. Please try again.');
+      }
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  // Step 2: Verify 6-digit OTP code
+  const handleVerifyForgotCode = async (e) => {
+    e.preventDefault();
+    setForgotError('');
+    const cleanCode = forgotCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setForgotError('Please enter the 6-digit verification code sent to your email.');
+      return;
+    }
+
+    setForgotLoading(true);
+    try {
+      await authApi.verifyForgotPasswordCode(forgotEmail, cleanCode);
+      setForgotStep('reset');
+    } catch (err) {
+      setForgotError(err?.message || 'Invalid or expired verification code.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  // Step 3: Reset password with strong password conditions
+  const handleResetForgotPassword = async (e) => {
+    e.preventDefault();
+    setForgotError('');
+    if (!isForgotPasswordValid) {
+      setForgotError('Please satisfy all password requirements and ensure both passwords match.');
+      return;
+    }
+
+    setForgotLoading(true);
+    try {
+      await authApi.resetForgotPassword({
+        email: forgotEmail,
+        code: forgotCode.trim(),
+        newPassword: forgotNewPassword,
+        confirmPassword: forgotConfirmPassword
+      });
+      setEmail(forgotEmail);
+      setForgotStep('success');
+    } catch (err) {
+      setForgotError(err?.message || 'Failed to reset password. Please try again.');
+    } finally {
+      setForgotLoading(false);
+    }
   };
 
   const closeForgotModal = () => {
     setForgotModalOpen(false);
+    setForgotStep('email');
     setForgotEmail('');
+    setForgotCode('');
+    setForgotNewPassword('');
+    setForgotConfirmPassword('');
+    setShowForgotNewPw(false);
+    setShowForgotConfirmPw(false);
     setForgotError('');
-    setForgotSuccess(false);
+    setForgotNotFound(false);
+    setForgotInfo('');
   };
 
   return (
@@ -474,30 +564,210 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {forgotSuccess ? (
+            {forgotStep === 'success' ? (
               <div className="space-y-4">
                 <div className="p-4 rounded-[16px] bg-[#EBF4EE] border border-[#40916C]/30 text-xs text-neutral-800 space-y-2">
                   <div className="flex items-center gap-2 font-bold text-[#1B4332]">
                     <CheckCircle2 className="w-4 h-4 text-[#40916C]" />
-                    <span>Password Reset Request Received</span>
+                    <span>Password Reset Successful</span>
                   </div>
                   <p className="text-neutral-600 leading-relaxed text-[11.5px]">
-                    If an account is associated with <strong>{forgotEmail}</strong>, password reset instructions have been dispatched. Please check your inbox.
+                    Your password for <strong>{forgotEmail}</strong> has been updated. You can now sign in with your new password.
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={closeForgotModal}
-                  className="w-full py-2.5 rounded-[12px] bg-[#012D1D] hover:bg-[#081C15] text-white font-bold text-xs transition-colors"
+                  className="w-full py-2.5 rounded-[12px] bg-[#012D1D] hover:bg-[#081C15] text-white font-bold text-xs transition-colors cursor-pointer"
                 >
                   Return to Sign In
                 </button>
               </div>
+            ) : forgotStep === 'code' ? (
+              <form onSubmit={handleVerifyForgotCode} noValidate className="space-y-3.5">
+                {forgotInfo && (
+                  <div className="p-3 rounded-[12px] bg-[#EBF4EE] border border-[#40916C]/30 text-[11.5px] text-[#1B4332] font-medium">
+                    {forgotInfo}
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="forgot-code" className="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-1">
+                    6-Digit Verification Code
+                  </label>
+                  <div className="relative flex items-center">
+                    <ShieldCheck className="absolute left-3 w-4 h-4 text-neutral-400 pointer-events-none" />
+                    <input
+                      id="forgot-code"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={forgotCode}
+                      onChange={(e) => {
+                        setForgotCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                        if (forgotError) setForgotError('');
+                      }}
+                      placeholder="Enter 6-digit code"
+                      className="w-full pl-9 pr-3 py-2.5 bg-[#F8FAF5] border border-neutral-300 rounded-[12px] text-sm font-mono tracking-[0.25em] font-bold text-neutral-900 placeholder:tracking-normal placeholder:font-sans placeholder:font-medium placeholder:text-neutral-400 focus:outline-none focus:border-[#1B4332] focus:bg-white transition-all"
+                    />
+                  </div>
+                  {forgotError && (
+                    <p className="mt-1.5 text-[11px] font-semibold text-red-600 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{forgotError}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between text-[11px]">
+                  <button
+                    type="button"
+                    disabled={forgotLoading}
+                    onClick={handleForgotSubmit}
+                    className="font-semibold text-[#1B4332] hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    Resend code
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotStep('email');
+                      setForgotError('');
+                    }}
+                    className="text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                  >
+                    Change email
+                  </button>
+                </div>
+
+                <div className="pt-1 flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="flex-1 py-2.5 px-4 rounded-[12px] bg-[#012D1D] hover:bg-[#081C15] text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {forgotLoading ? 'Verifying...' : 'Verify Code'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeForgotModal}
+                    className="py-2.5 px-4 rounded-[12px] bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : forgotStep === 'reset' ? (
+              <form onSubmit={handleResetForgotPassword} noValidate className="space-y-3.5">
+                <p className="text-xs text-neutral-600">
+                  Create a strong new password for <strong>{forgotEmail}</strong>.
+                </p>
+
+                <div>
+                  <label htmlFor="forgot-new-password" className="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-1">
+                    New Password
+                  </label>
+                  <div className="relative flex items-center">
+                    <Lock className="absolute left-3 w-4 h-4 text-neutral-400 pointer-events-none" />
+                    <input
+                      id="forgot-new-password"
+                      type={showForgotNewPw ? 'text' : 'password'}
+                      value={forgotNewPassword}
+                      onChange={(e) => {
+                        setForgotNewPassword(e.target.value);
+                        if (forgotError) setForgotError('');
+                      }}
+                      placeholder="Enter new password"
+                      className="w-full pl-9 pr-10 py-2.5 bg-[#F8FAF5] border border-neutral-300 rounded-[12px] text-xs font-medium text-neutral-900 focus:outline-none focus:border-[#1B4332] focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotNewPw((p) => !p)}
+                      className="absolute right-3 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                      aria-label={showForgotNewPw ? 'Hide password' : 'Show password'}
+                    >
+                      {showForgotNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="forgot-confirm-password" className="block text-xs font-bold text-neutral-700 uppercase tracking-wider mb-1">
+                    Confirm Password
+                  </label>
+                  <div className="relative flex items-center">
+                    <Lock className="absolute left-3 w-4 h-4 text-neutral-400 pointer-events-none" />
+                    <input
+                      id="forgot-confirm-password"
+                      type={showForgotConfirmPw ? 'text' : 'password'}
+                      value={forgotConfirmPassword}
+                      onChange={(e) => {
+                        setForgotConfirmPassword(e.target.value);
+                        if (forgotError) setForgotError('');
+                      }}
+                      placeholder="Re-enter new password"
+                      className="w-full pl-9 pr-10 py-2.5 bg-[#F8FAF5] border border-neutral-300 rounded-[12px] text-xs font-medium text-neutral-900 focus:outline-none focus:border-[#1B4332] focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotConfirmPw((p) => !p)}
+                      className="absolute right-3 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                      aria-label={showForgotConfirmPw ? 'Hide confirm password' : 'Show confirm password'}
+                    >
+                      {showForgotConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Password Conditions */}
+                <div className="p-3 rounded-[12px] bg-[#F8FAF5] border border-neutral-200 grid grid-cols-2 gap-1.5 text-[11px]">
+                  {[
+                    { ok: forgotPasswordRules.minLength, label: '8+ characters' },
+                    { ok: forgotPasswordRules.hasUpper, label: 'Uppercase (A-Z)' },
+                    { ok: forgotPasswordRules.hasLower, label: 'Lowercase (a-z)' },
+                    { ok: forgotPasswordRules.hasNumber, label: 'Number (0-9)' },
+                    { ok: forgotPasswordRules.hasSpecial, label: 'Special (@#$!...)' },
+                    { ok: forgotPasswordRules.matches, label: 'Passwords match' }
+                  ].map((rule) => (
+                    <div
+                      key={rule.label}
+                      className={`flex items-center gap-1.5 font-medium ${rule.ok ? 'text-emerald-700' : 'text-neutral-500'}`}
+                    >
+                      <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${rule.ok ? 'text-emerald-600' : 'text-neutral-300'}`} />
+                      <span>{rule.label}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {forgotError && (
+                  <p className="text-[11px] font-semibold text-red-600 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    <span>{forgotError}</span>
+                  </p>
+                )}
+
+                <div className="pt-1 flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={forgotLoading || !isForgotPasswordValid}
+                    className="flex-1 py-2.5 px-4 rounded-[12px] bg-[#012D1D] hover:bg-[#081C15] text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {forgotLoading ? 'Resetting...' : 'Reset Password'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeForgotModal}
+                    className="py-2.5 px-4 rounded-[12px] bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             ) : (
               <form onSubmit={handleForgotSubmit} noValidate className="space-y-3.5">
                 <p className="text-xs text-neutral-600 leading-relaxed">
-                  Enter your registered GROVE email address. We will verify your account and initiate the recovery process.
+                  Enter your registered GROVE email address. We will verify your account and send a 6-digit code to your inbox.
                 </p>
 
                 <div>
@@ -513,25 +783,38 @@ export default function LoginPage() {
                       onChange={(e) => {
                         setForgotEmail(e.target.value);
                         if (forgotError) setForgotError('');
+                        if (forgotNotFound) setForgotNotFound(false);
                       }}
                       placeholder="e.g. user@example.com"
                       className="w-full pl-9 pr-3 py-2.5 bg-[#F8FAF5] border border-neutral-300 rounded-[12px] text-xs font-medium text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#1B4332] focus:bg-white transition-all"
                     />
                   </div>
                   {forgotError && (
-                    <p className="mt-1 text-[11px] font-semibold text-red-600 flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" />
-                      <span>{forgotError}</span>
-                    </p>
+                    <div className="mt-1.5 text-[11px] font-semibold text-red-600 flex items-start justify-between gap-2">
+                      <span className="flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{forgotError}</span>
+                      </span>
+                      {forgotNotFound && (
+                        <Link
+                          to="/signup"
+                          onClick={closeForgotModal}
+                          className="text-[#1B4332] font-bold underline whitespace-nowrap shrink-0"
+                        >
+                          Try Sign Up &rarr;
+                        </Link>
+                      )}
+                    </div>
                   )}
                 </div>
 
                 <div className="pt-2 flex items-center gap-2">
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 px-4 rounded-[12px] bg-[#012D1D] hover:bg-[#081C15] text-white font-bold text-xs transition-colors cursor-pointer"
+                    disabled={forgotLoading}
+                    className="flex-1 py-2.5 px-4 rounded-[12px] bg-[#012D1D] hover:bg-[#081C15] text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-60"
                   >
-                    Send Reset Link
+                    {forgotLoading ? 'Checking & Sending...' : 'Send Verification Code'}
                   </button>
                   <button
                     type="button"

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { 
   Check, 
@@ -24,8 +24,7 @@ import { goBackOrFallback } from '../../utils/navigation';
 import { useCart } from '../../hooks/useCart';
 import { 
   getCustomerAddresses, 
-  getDefaultAddress, 
-  setDefaultAddress as updateDefaultAddress 
+  syncCustomerAddresses 
 } from '../../services/addressService';
 import { 
   createOrder, 
@@ -49,6 +48,7 @@ export default function CheckoutPage() {
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [editingAddress, setEditingAddress] = useState(null);
+  const hasManualSelectionRef = useRef(false);
 
   // Payment state
   const [paymentMethod, setPaymentMethod] = useState('upi'); // 'upi', 'cod', 'card', 'netbanking'
@@ -63,19 +63,33 @@ export default function CheckoutPage() {
   const [paymentError, setPaymentError] = useState('');
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
 
-  // Load customer addresses
-  const loadAddresses = () => {
+  // Load customer addresses and synchronize with MongoDB so default address is always accurate
+  const loadAddresses = (forceSelectDefault = false) => {
     if (!customer?.id) return;
     const list = getCustomerAddresses(customer.id);
     setAddresses(list);
-    if (!selectedAddressId && list.length > 0) {
+    if (list.length > 0 && (forceSelectDefault || !hasManualSelectionRef.current)) {
       const def = list.find((a) => a.isDefault) || list[0];
       setSelectedAddressId(def.id);
     }
   };
 
   useEffect(() => {
-    loadAddresses();
+    loadAddresses(true);
+    if (customer?.id) {
+      syncCustomerAddresses(customer.id).then((synced) => {
+        if (Array.isArray(synced)) {
+          setAddresses(synced);
+          if (synced.length > 0 && !hasManualSelectionRef.current) {
+            const def = synced.find((a) => a.isDefault) || synced[0];
+            setSelectedAddressId(def.id);
+          }
+        }
+      });
+    }
+    const handleUpdate = () => loadAddresses(false);
+    window.addEventListener('grove_addresses_updated', handleUpdate);
+    return () => window.removeEventListener('grove_addresses_updated', handleUpdate);
   }, [customer?.id]);
 
   // Determine items to checkout based on flow mode
@@ -404,7 +418,10 @@ export default function CheckoutPage() {
                         return (
                           <div
                             key={addr.id}
-                            onClick={() => setSelectedAddressId(addr.id)}
+                            onClick={() => {
+                              hasManualSelectionRef.current = true;
+                              setSelectedAddressId(addr.id);
+                            }}
                             className={`p-4 rounded-xl border cursor-pointer transition-all ${
                               isSelected
                                 ? 'border-[#1B4332] bg-[#E9F3ED]/30 ring-2 ring-[#1B4332]'
@@ -417,7 +434,10 @@ export default function CheckoutPage() {
                                   type="radio"
                                   name="checkoutAddress"
                                   checked={isSelected}
-                                  onChange={() => setSelectedAddressId(addr.id)}
+                                  onChange={() => {
+                                    hasManualSelectionRef.current = true;
+                                    setSelectedAddressId(addr.id);
+                                  }}
                                   className="mt-1 w-4 h-4 text-[#1B4332] focus:ring-[#1B4332]"
                                 />
                                 <div>
@@ -527,7 +547,7 @@ export default function CheckoutPage() {
                         : parseFloat(String(item.price || '').replace(/[^0-9.]/g, '')) || 0;
 
                       return (
-                        <div key={item.id} className="py-4 first:pt-0 last:pb-0 flex items-center gap-4">
+                        <div key={`${item.id}-${item.variantLabel || 'base'}`} className="py-4 first:pt-0 last:pb-0 flex items-center gap-4">
                           <div className="w-16 h-16 rounded-xl bg-gray-50 border border-gray-100 p-2 flex-shrink-0 flex items-center justify-center">
                             <img
                               src={item.image || item.images?.[0] || '/images/prod-tractor.png'}
@@ -542,6 +562,7 @@ export default function CheckoutPage() {
                           <div className="flex-1 min-w-0">
                             <span className="text-[10px] font-semibold text-[#1B4332] uppercase tracking-wider">
                               {item.category || 'Product'}
+                              {item.variantLabel ? ` • Pack: ${item.variantLabel}` : ''}
                             </span>
                             <h4 className="text-sm font-bold text-gray-900 truncate">
                               {item.name}
@@ -955,8 +976,9 @@ export default function CheckoutPage() {
         initialData={editingAddress}
         customerId={customer?.id}
         onSaved={(savedAddr) => {
-          loadAddresses();
+          loadAddresses(false);
           if (savedAddr && savedAddr.id) {
+            hasManualSelectionRef.current = true;
             setSelectedAddressId(savedAddr.id);
           }
         }}

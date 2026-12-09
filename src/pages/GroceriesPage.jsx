@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { productsApi } from '../services/apiClient.js';
 import { fetchLiveSubcategoriesForKey } from '../utils/categoryRouting';
+import Navbar from '../components/Navbar';
 import GroceriesHero from '../components/groceries/GroceriesHero';
 import GroceriesCategoryFilters from '../components/groceries/GroceriesCategoryFilters';
 import GroceriesFilterSidebar from '../components/groceries/GroceriesFilterSidebar';
@@ -245,8 +246,12 @@ export default function GroceriesPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#FAF9F5] text-neutral-900 overflow-x-hidden font-sans flex flex-col justify-between">
+    <main className="min-h-screen bg-[#FAF9F5] text-neutral-900 overflow-x-clip font-sans flex flex-col justify-between">
       <div>
+        <div className="border-b border-neutral-200/70 bg-white/80 backdrop-blur-xs sticky top-0 z-50">
+          <Navbar darkText={true} />
+        </div>
+
         <GroceriesHero onScrollToCatalog={scrollToCatalog} />
 
         <GroceriesCategoryFilters
@@ -331,10 +336,10 @@ export default function GroceriesPage() {
       </div>
 
       {totalCartCount > 0 && (
-        <aside
-          aria-label="Shopping Cart Summary"
-          onClick={() => navigate('/cart')}
-          className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 bg-[#081C15] text-white rounded-full pl-3.5 sm:pl-4 pr-4 sm:pr-5 py-2 sm:py-2.5 shadow-2xl border border-[#52B788]/40 flex items-center gap-2.5 sm:gap-3 animate-in slide-in-from-bottom-4 duration-300 select-none cursor-pointer"
+        <Link
+          to="/cart"
+          aria-label="View Shopping Cart"
+          className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 bg-[#081C15] hover:bg-[#1B4332] active:scale-95 transition-all text-white rounded-full pl-3.5 sm:pl-4 pr-4 sm:pr-5 py-2 sm:py-2.5 shadow-2xl border border-[#52B788]/40 flex items-center gap-2.5 sm:gap-3 animate-in slide-in-from-bottom-4 duration-300 select-none cursor-pointer"
         >
           <div className="relative">
             <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 text-[#52B788]" />
@@ -345,7 +350,7 @@ export default function GroceriesPage() {
           <span className="text-[11px] sm:text-xs font-bold">
             {totalCartCount} {totalCartCount === 1 ? 'item' : 'items'} in cart
           </span>
-        </aside>
+        </Link>
       )}
 
       {lastAddedItem && (

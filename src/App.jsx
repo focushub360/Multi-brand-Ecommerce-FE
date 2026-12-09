@@ -14,6 +14,7 @@ import BecomeDealerPage from './pages/BecomeDealerPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import ScrollToTop from './components/ScrollToTop';
+import LocationPermissionModal from './components/LocationPermissionModal';
 
 // GROVE Admin Portal Pages & Components
 import AdminLoginPage from './pages/admin/AdminLoginPage';
@@ -74,6 +75,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <LocationPermissionModal />
       <Routes>
         {/* Public Marketplace Routes */}
         <Route path="/" element={<HomePage />} />
@@ -98,7 +100,7 @@ export default function App() {
         <Route path="/about" element={<AboutGrovePage />} />
 
         {/* Fallback Product Detail Route Aliases */}
-        <Route path="/product/:productId" element={<AgricultureProductDetailPage />} />
+        <Route path="/product/:productId" element={<ProductDetailPage />} />
         <Route path="/products/:productId" element={<ProductDetailPage />} />
 
         {/* Protected Customer Shopping & Account Routes */}

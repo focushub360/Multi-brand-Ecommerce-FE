@@ -82,6 +82,24 @@ export default function DealerProducts() {
     }
   };
 
+  const handleToggleAcceptingOrders = async (prod) => {
+    const activeId = getActiveDealerId();
+    const nextAccepting = prod.isAcceptingOrders === false;
+    const updated = await updateDealerProduct(
+      prod._id || prod.id,
+      { isAcceptingOrders: nextAccepting },
+      activeId
+    );
+    if (updated) {
+      loadData();
+      showToast(
+        nextAccepting
+          ? `Orders resumed for "${prod.name}".`
+          : `Orders paused for "${prod.name}".`
+      );
+    }
+  };
+
   const handleExportCSV = () => {
     const headers = ['ID', 'Name', 'SKU', 'Category', 'Price', 'Stock', 'Status'];
     const rows = products.map((p) => [
@@ -289,19 +307,35 @@ export default function DealerProducts() {
 
                       {/* Status */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(p)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-semibold text-[11px] transition-colors cursor-pointer ${
-                            p.status === 'active'
-                              ? 'bg-[#AEEECB] text-[#0E5138]'
-                              : 'bg-neutral-100 text-neutral-600'
-                          }`}
-                          title="Click to toggle status"
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${p.status === 'active' ? 'bg-[#2C694E]' : 'bg-neutral-400'}`} />
-                          <span>{p.status === 'active' ? 'Active' : 'Draft'}</span>
-                        </button>
+                        <div className="flex flex-col items-start gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(p)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-semibold text-[11px] transition-colors cursor-pointer ${
+                              p.status === 'active'
+                                ? 'bg-[#AEEECB] text-[#0E5138]'
+                                : 'bg-neutral-100 text-neutral-600'
+                            }`}
+                            title="Click to toggle listing status"
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${p.status === 'active' ? 'bg-[#2C694E]' : 'bg-neutral-400'}`} />
+                            <span>{p.status === 'active' ? 'Active' : 'Draft'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAcceptingOrders(p)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold text-[10px] border transition-colors cursor-pointer ${
+                              p.isAcceptingOrders === false
+                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                            title="Click to pause or resume customer orders for this product"
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${p.isAcceptingOrders === false ? 'bg-rose-500' : 'bg-emerald-500'}`} />
+                            <span>{p.isAcceptingOrders === false ? 'Orders Stopped' : 'Accepting Orders'}</span>
+                          </button>
+                        </div>
                       </td>
 
                       {/* Actions */}

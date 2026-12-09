@@ -15,7 +15,12 @@ import {
 } from 'lucide-react';
 import { formatPrice } from '../../../utils/formatters';
 
-export default function ProductInfoColumn({ product, onJumpToReviews }) {
+export default function ProductInfoColumn({
+  product,
+  onJumpToReviews,
+  selectedVariantLabel = '',
+  onSelectVariant
+}) {
   const savings = product.savings || (product.originalPrice ? product.originalPrice - product.price : 0);
   const agri = product.agricultureDetails || {};
 
@@ -127,6 +132,144 @@ export default function ProductInfoColumn({ product, onJumpToReviews }) {
           </p>
         )}
       </div>
+
+      {/* Flipkart-Style Colour Swatches & Size / Pack Variant Selector */}
+      {Array.isArray(product.variants) && product.variants.length > 0 && (() => {
+        const variants = product.variants;
+        const activeVariant =
+          (selectedVariantLabel && variants.find((v) => v.label === selectedVariantLabel)) ||
+          variants.find((v) => v.isDefault) ||
+          variants[0];
+
+        const colorMap = new Map();
+        variants.forEach((v) => {
+          const c = String(v.color || '').trim();
+          if (c) {
+            const key = c.toLowerCase();
+            if (!colorMap.has(key)) {
+              colorMap.set(key, {
+                name: c,
+                hex: v.colorHex || '#1B4332',
+                inStock: Number(v.stock ?? 0) > 0
+              });
+            } else if (Number(v.stock ?? 0) > 0) {
+              colorMap.get(key).inStock = true;
+            }
+          }
+        });
+        const uniqueColors = Array.from(colorMap.values());
+        const hasColors = uniqueColors.length > 0;
+        const activeColor = String(activeVariant?.color || '').trim();
+
+        const sizeVariants = hasColors && activeColor
+          ? variants.filter((v) => String(v.color || '').trim().toLowerCase() === activeColor.toLowerCase())
+          : variants;
+
+        const handleColorSelect = (colorName) => {
+          if (!onSelectVariant) return;
+          const currentSize = String(activeVariant?.size || '').trim().toLowerCase();
+          const matchingSameSize = currentSize
+            ? variants.find(
+                (v) =>
+                  String(v.color || '').trim().toLowerCase() === colorName.toLowerCase() &&
+                  String(v.size || '').trim().toLowerCase() === currentSize
+              )
+            : null;
+          const fallbackForColor =
+            variants.find(
+              (v) =>
+                String(v.color || '').trim().toLowerCase() === colorName.toLowerCase() &&
+                Number(v.stock ?? 0) > 0
+            ) ||
+            variants.find((v) => String(v.color || '').trim().toLowerCase() === colorName.toLowerCase());
+          const target = matchingSameSize || fallbackForColor;
+          if (target) onSelectVariant(target.label);
+        };
+
+        return (
+          <div className="space-y-3.5">
+            {/* Colour Swatches */}
+            {hasColors && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-neutral-600">
+                    Colour
+                  </span>
+                  <span className="text-xs font-bold text-[#1B4332]">{activeColor}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {uniqueColors.map((c) => {
+                    const isSelected = activeColor.toLowerCase() === c.name.toLowerCase();
+                    return (
+                      <button
+                        key={c.name}
+                        type="button"
+                        onClick={() => handleColorSelect(c.name)}
+                        title={c.inStock ? c.name : `${c.name} (Out of stock)`}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                          isSelected
+                            ? 'border-[#012D1D] bg-[#E9F3ED] text-[#012D1D] ring-2 ring-[#1B4332]/20'
+                            : c.inStock
+                            ? 'border-neutral-200 bg-white hover:border-[#1B4332] text-neutral-800'
+                            : 'border-neutral-200 bg-neutral-50 text-neutral-400 opacity-65 line-through'
+                        }`}
+                      >
+                        <span
+                          className="w-4 h-4 rounded-full border border-neutral-300 shrink-0"
+                          style={{ backgroundColor: c.hex }}
+                        />
+                        <span>{c.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Size / Pack Options */}
+            {sizeVariants.some((v) => v.size || !hasColors) && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-neutral-600">
+                    {hasColors ? 'Select Size / Pack' : 'Select Pack / Variant'}
+                  </span>
+                  {activeVariant?.label && (
+                    <span className="text-xs font-bold text-[#1B4332]">
+                      {activeVariant.size || activeVariant.label}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {sizeVariants.map((v) => {
+                    const isSelected = activeVariant?.label === v.label;
+                    const outOfStockVar = Number(v.stock ?? 0) <= 0;
+                    const displayLabel = hasColors && v.size ? v.size : v.label;
+                    return (
+                      <button
+                        key={v.label}
+                        type="button"
+                        onClick={() => onSelectVariant && onSelectVariant(v.label)}
+                        className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                          isSelected
+                            ? 'border-[#012D1D] bg-[#E9F3ED] text-[#012D1D] ring-2 ring-[#1B4332]/20'
+                            : outOfStockVar
+                            ? 'border-neutral-200 bg-neutral-50 text-neutral-400 hover:border-neutral-300 line-through'
+                            : 'border-neutral-200 bg-white hover:border-[#1B4332] text-neutral-800'
+                        }`}
+                      >
+                        <span>{displayLabel}</span>
+                        <span className="text-[11px] font-semibold opacity-80">
+                          ({formatPrice(v.price)})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Govt Subsidy Notice (if applicable) */}
       {product.subsidy?.eligible && (
@@ -362,13 +505,15 @@ export default function ProductInfoColumn({ product, onJumpToReviews }) {
         </p>
       </div>
 
-      {/* Warranty & OEM Assurance Strip */}
-      <div className="mt-1 pt-3 border-t border-neutral-200/80 flex items-center justify-between text-xs text-neutral-600">
-        <div className="flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4 text-[#1B4332]" />
-          <span><strong>Warranty:</strong> {product.warranty || 'Manufacturer Warranty Included'}</span>
+      {/* Optional Warranty Strip (only shown when seller provides warranty details) */}
+      {product.warranty && String(product.warranty).trim() && (
+        <div className="mt-1 pt-3 border-t border-neutral-200/80 flex items-center justify-between text-xs text-neutral-600">
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-[#1B4332]" />
+            <span><strong>Warranty:</strong> {product.warranty}</span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

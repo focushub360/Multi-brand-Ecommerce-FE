@@ -560,6 +560,23 @@ export const authApi = {
     return res.data;
   },
 
+  sendForgotPasswordCode: async (email) => {
+    return await apiClient.post('/auth/forgot-password/send-code', { email });
+  },
+
+  verifyForgotPasswordCode: async (email, code) => {
+    return await apiClient.post('/auth/forgot-password/verify-code', { email, code });
+  },
+
+  resetForgotPassword: async ({ email, code, newPassword, confirmPassword }) => {
+    return await apiClient.post('/auth/forgot-password/reset', {
+      email,
+      code,
+      newPassword,
+      confirmPassword
+    });
+  },
+
   registerDealer: async (applicationData) => {
     const res = await apiClient.post('/dealers/apply', applicationData);
     return res.data;
@@ -740,6 +757,11 @@ export const addressesApi = {
   setDefault: async (id) => {
     const res = await apiClient.patch(`/addresses/${id}/default`);
     return res.data;
+  },
+
+  reverseGeocode: async (lat, lng) => {
+    const res = await apiClient.getPublic('/addresses/reverse-geocode', { lat, lng });
+    return res.data;
   }
 };
 
@@ -752,18 +774,19 @@ export const cartApi = {
     return res.data;
   },
 
-  addItem: async (productId, quantity = 1) => {
-    const res = await apiClient.post('/cart/items', { productId, quantity });
+  addItem: async (productId, quantity = 1, variantLabel = '') => {
+    const res = await apiClient.post('/cart/items', { productId, quantity, variantLabel });
     return res.data;
   },
 
-  updateQty: async (productId, quantity) => {
-    const res = await apiClient.patch(`/cart/items/${productId}`, { quantity });
+  updateQty: async (productId, quantity, variantLabel = '') => {
+    const res = await apiClient.patch(`/cart/items/${productId}`, { quantity, variantLabel });
     return res.data;
   },
 
-  removeItem: async (productId) => {
-    const res = await apiClient.delete(`/cart/items/${productId}`);
+  removeItem: async (productId, variantLabel = '') => {
+    const query = variantLabel ? `?variantLabel=${encodeURIComponent(variantLabel)}` : '';
+    const res = await apiClient.delete(`/cart/items/${productId}${query}`);
     return res.data;
   },
 

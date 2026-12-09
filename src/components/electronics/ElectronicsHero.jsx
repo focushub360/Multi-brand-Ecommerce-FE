@@ -7,7 +7,6 @@ import {
   Zap,
   Laptop
 } from 'lucide-react';
-import Navbar from '../Navbar';
 
 export default function ElectronicsHero({ onScrollToCatalog }) {
   const [imgSrc, setImgSrc] = useState('/images/card-electronics.png');
@@ -18,11 +17,6 @@ export default function ElectronicsHero({ onScrollToCatalog }) {
 
   return (
     <header className="relative bg-[#FAF9F5] text-neutral-900 border-b border-neutral-200/70 z-30">
-      {/* Reused GROVE Navbar with darkText variant for clean light background */}
-      <div className="relative z-50 border-b border-neutral-200/60 bg-white/95 shadow-2xs">
-        <Navbar darkText={true} />
-      </div>
-
       {/* Main Hero Container */}
       <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-6 md:px-10 lg:px-16 pt-6 sm:pt-8 md:pt-10 pb-10 sm:pb-16 lg:pb-20">
         {/* Two-Column Balanced Hero: Content Left, Authentic Photography Right */}
@@ -63,18 +57,6 @@ export default function ElectronicsHero({ onScrollToCatalog }) {
                 <span>Explore Electronics Catalog</span>
                 <ArrowDown className="w-4 h-4 stroke-[2.2] group-hover:translate-y-0.5 transition-transform" />
               </button>
-
-              <a
-                href="#catalog"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onScrollToCatalog();
-                }}
-                className="w-full min-[480px]:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-300 text-xs sm:text-sm font-bold px-5 py-3.5 rounded-full transition-all duration-200 active:scale-95 cursor-pointer shadow-2xs"
-              >
-                <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
-                <span>Featured Tech Deals</span>
-              </a>
             </div>
 
             {/* Trust Highlights Grid */}

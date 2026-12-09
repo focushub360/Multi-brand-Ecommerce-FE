@@ -15,10 +15,12 @@ import {
   Lock
 } from 'lucide-react';
 import DealerLayout from '../../components/dealer/DealerLayout';
+import DealerProductExtraSections, { buildSpecsRecord, normalizeVariantsForPayload, getVariantPricingSummary } from '../../components/dealer/DealerProductExtraSections';
 import { addDealerProduct, getDealerStoreSettings, isDealerKycVerified } from '../../services/dealerService';
 import { getActiveDealerId, getStoredDealer } from '../../utils/auth';
 import { RETURNABLE_TYPE_OPTIONS, RETURN_WINDOW_OPTIONS, GENERAL_RETURN_REASONS, DAMAGE_ONLY_RETURN_REASONS } from '../../utils/returnPolicy';
 import { fetchLiveSubcategoriesForKey } from '../../utils/categoryRouting';
+import { resolveDirectImageUrl, verifyImageLoadable } from '../../utils/imageUrl';
 
 const SUBCATEGORIES_BY_CATEGORY = {
   'Agriculture & Farming': [
@@ -107,9 +109,22 @@ export default function AddProduct() {
     stock: '',
     threshold: '10',
     status: 'active',
-    material: '',
-    pipeSize: '',
-    flowRate: '',
+    isAcceptingOrders: true,
+    brand: '',
+    modelNumber: '',
+    hsnCode: '',
+    highlights: [],
+    variants: [],
+    inTheBox: '',
+    countryOfOrigin: 'India',
+    manufacturer: '',
+    netWeight: '',
+    customSpecs: [],
+    deliveryDays: '3 - 5 Business Days',
+    dispatchTime: 'Dispatched within 24 Hours',
+    shippingFee: 'FREE Delivery',
+    hasWarranty: false,
+    warranty: '',
     returnType: 'RETURN_AND_REFUND',
     allowedReturnTypes: ['RETURN_AND_REFUND'],
     allowedReturnReasons: DAMAGE_ONLY_RETURN_REASONS,
@@ -119,10 +134,39 @@ export default function AddProduct() {
 
   const [specsOpen, setSpecsOpen] = useState(true);
   const [errors, setErrors] = useState({});
+  const [saveError, setSaveError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [quickFillSuccess, setQuickFillSuccess] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageUrlError, setImageUrlError] = useState('');
+  const [isCheckingImageUrl, setIsCheckingImageUrl] = useState(false);
+  const [failedPreviewUrls, setFailedPreviewUrls] = useState({});
   const fileInputRef = useRef(null);
+
+  const handleAddImageUrl = async () => {
+    const resolved = resolveDirectImageUrl(imageUrlInput);
+    if (!resolved) return;
+    setImageUrlError('');
+    setIsCheckingImageUrl(true);
+    try {
+      await verifyImageLoadable(resolved);
+      setFormData((prev) => ({
+        ...prev,
+        images: prev.images.includes(resolved) ? prev.images : [...prev.images, resolved]
+      }));
+      setFailedPreviewUrls((prev) => {
+        const next = { ...prev };
+        delete next[resolved];
+        return next;
+      });
+      setImageUrlInput('');
+    } catch (err) {
+      setImageUrlError(err.message || 'Could not load image from this link.');
+    } finally {
+      setIsCheckingImageUrl(false);
+    }
+  };
 
   const handleQuickFill = () => {
     const isAgri = authorizedCategory.includes('Agri');
@@ -144,9 +188,25 @@ export default function AddProduct() {
         stock: '25',
         threshold: '5',
         status: 'active',
-        material: 'Weatherproof Anodized Stainless Steel & UV-Stabilized ABS',
-        pipeSize: '300 mm Probe Depth',
-        flowRate: 'RS485 Modbus RTU / 4G GSM',
+        isAcceptingOrders: true,
+        brand: 'AgroPulse',
+        modelNumber: `AP-IOT-${rand}`,
+        hsnCode: '9027',
+        highlights: ['Solar-powered IP67 weatherproof enclosure', '4G GSM & Bluetooth 5.0 real-time telemetry'],
+        inTheBox: '1 Telemetry Probe, Solar Panel, Mounting Kit',
+        countryOfOrigin: 'India',
+        manufacturer: 'AgroPulse Smart Systems',
+        netWeight: '1.2 kg',
+        customSpecs: [
+          { key: 'Material', value: 'Weatherproof Anodized Stainless Steel & UV-Stabilized ABS' },
+          { key: 'Probe Depth', value: '300 mm' },
+          { key: 'Connectivity', value: 'RS485 Modbus RTU / 4G GSM' }
+        ],
+        deliveryDays: '2 - 4 Business Days',
+        dispatchTime: 'Dispatched within 24 Hours',
+        shippingFee: 'FREE Express Delivery',
+        hasWarranty: true,
+        warranty: '1 Year Manufacturer Warranty',
         returnType: 'DAMAGED_ONLY',
         allowedReturnTypes: ['DAMAGED_ONLY', 'REPLACEMENT_ONLY'],
         allowedReturnReasons: DAMAGE_ONLY_RETURN_REASONS,
@@ -166,9 +226,25 @@ export default function AddProduct() {
         stock: '30',
         threshold: '8',
         status: 'active',
-        material: 'Sintered Ceramic & Forged Manganese Alloy',
-        pipeSize: '280 mm Diameter, 10 Splines',
-        flowRate: 'Max Torque 750 Nm',
+        isAcceptingOrders: true,
+        brand: 'TorqueMaster OEM',
+        modelNumber: `TM-280-${rand}`,
+        hsnCode: '8708',
+        highlights: ['High-friction sintered ceramic discs', 'Engineered for 750 Nm continuous torque'],
+        inTheBox: '1 Clutch Plate Assembly',
+        countryOfOrigin: 'India',
+        manufacturer: 'TorqueMaster Auto Components',
+        netWeight: '4.8 kg',
+        customSpecs: [
+          { key: 'Material', value: 'Sintered Ceramic & Forged Manganese Alloy' },
+          { key: 'Diameter', value: '280 mm, 10 Splines' },
+          { key: 'Max Torque', value: '750 Nm' }
+        ],
+        deliveryDays: '3 - 5 Business Days',
+        dispatchTime: 'Dispatched within 24 Hours',
+        shippingFee: 'FREE Delivery',
+        hasWarranty: true,
+        warranty: '1 Year Manufacturer Warranty',
         returnType: 'REPLACEMENT_ONLY',
         allowedReturnTypes: ['REPLACEMENT_ONLY'],
         allowedReturnReasons: DAMAGE_ONLY_RETURN_REASONS,
@@ -188,9 +264,25 @@ export default function AddProduct() {
         stock: '40',
         threshold: '10',
         status: 'active',
-        material: '100% Virgin LLDPE Polymer',
-        pipeSize: '16 mm Outer Diameter',
-        flowRate: '2.0 LPH per Emitter (0.8 - 3.5 Bar)',
+        isAcceptingOrders: true,
+        brand: 'TurboHarvest',
+        modelNumber: `TH-16-${rand}`,
+        hsnCode: '8424',
+        highlights: ['UV-stabilized virgin LLDPE lateral', '2.0 LPH pressure compensating emitters'],
+        inTheBox: '400m Drip Lateral Coil, End Caps',
+        countryOfOrigin: 'India',
+        manufacturer: 'TurboHarvest Irrigation',
+        netWeight: '14 kg',
+        customSpecs: [
+          { key: 'Material', value: '100% Virgin LLDPE Polymer' },
+          { key: 'Pipe Size', value: '16 mm Outer Diameter' },
+          { key: 'Flow Rate', value: '2.0 LPH per Emitter (0.8 - 3.5 Bar)' }
+        ],
+        deliveryDays: '3 - 5 Business Days',
+        dispatchTime: 'Dispatched within 24 Hours',
+        shippingFee: 'FREE Delivery',
+        hasWarranty: true,
+        warranty: '2 Years Manufacturer Warranty',
         returnType: 'RETURN_AND_REFUND',
         allowedReturnTypes: ['RETURN_AND_REFUND', 'REPLACEMENT_ONLY'],
         allowedReturnReasons: GENERAL_RETURN_REASONS,
@@ -229,52 +321,70 @@ export default function AddProduct() {
     }));
   };
 
+  const handleSetPrimaryImage = (index) => {
+    setFormData((prev) => {
+      const target = prev.images[index];
+      if (!target || index === 0) return prev;
+      return {
+        ...prev,
+        images: [target, ...prev.images.filter((_, i) => i !== index)]
+      };
+    });
+  };
+
   const compressImage = (file) => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = (event) => {
+        const rawDataUrl = event.target.result;
         const img = new Image();
         img.onload = () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          const maxDim = 1200;
+          try {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            const maxDim = 800;
 
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
             }
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+            resolve(dataUrl);
+          } catch {
+            resolve(rawDataUrl);
           }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-
-          // Export compressed JPEG base64 Data URL
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          resolve(dataUrl);
         };
-        img.onerror = () => reject(new Error('Failed to load image for compression'));
-        img.src = event.target.result;
+        img.onerror = () => resolve(rawDataUrl);
+        img.src = rawDataUrl;
       };
-      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.onerror = () => reject(new Error('Failed to read image file'));
       reader.readAsDataURL(file);
     });
   };
 
   const handleImageFiles = async (files) => {
     if (!files || !files.length) return;
-    const validFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    const validFiles = Array.from(files).filter(
+      (f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif|bmp|svg|jfif)$/i.test(f.name || '')
+    );
     if (!validFiles.length) {
-      alert('Please select valid image files (PNG, JPG, JPEG, WEBP).');
+      setImageUrlError('Please select valid image files (PNG, JPG, JPEG, WEBP).');
       return;
     }
 
+    setImageUrlError('');
     try {
       const compressedUrls = await Promise.all(validFiles.map(compressImage));
       setFormData((prev) => ({
@@ -282,7 +392,7 @@ export default function AddProduct() {
         images: [...prev.images, ...compressedUrls]
       }));
     } catch (err) {
-      console.error('Error reading/compressing local images:', err);
+      setImageUrlError(err.message || 'Unable to process selected image.');
     }
   };
 
@@ -312,21 +422,34 @@ export default function AddProduct() {
     }
   };
 
+  const variantSummary = getVariantPricingSummary(
+    formData.variants,
+    formData.sellingPrice,
+    formData.mrpPrice,
+    formData.stock
+  );
+
   const validate = () => {
     const errs = {};
     if (!formData.name.trim()) errs.name = 'Product name is required';
     if (!formData.sku.trim()) errs.sku = 'SKU code is required';
-    if (!formData.sellingPrice || Number(formData.sellingPrice) <= 0) {
-      errs.sellingPrice = 'Valid selling price is required';
-    }
-    if (formData.mrpPrice && Number(formData.mrpPrice) < Number(formData.sellingPrice)) {
-      errs.mrpPrice = 'MRP cannot be less than selling price';
+    if (variantSummary.hasVariants) {
+      const invalidVar = formData.variants.some((v) => !v.price || Number(v.price) <= 0);
+      if (invalidVar) errs.sellingPrice = 'Every configured variant must have a valid selling price';
+    } else {
+      if (!formData.sellingPrice || Number(formData.sellingPrice) <= 0) {
+        errs.sellingPrice = 'Valid selling price is required';
+      }
+      if (formData.mrpPrice && Number(formData.mrpPrice) < Number(formData.sellingPrice)) {
+        errs.mrpPrice = 'MRP cannot be less than selling price';
+      }
     }
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
   const handleSave = async (publishStatus) => {
+    setSaveError('');
     if (!validate()) return;
     setIsSubmitting(true);
 
@@ -336,25 +459,38 @@ export default function AddProduct() {
       ? '/images/prod-brakepads.png'
       : '/images/prod-drip.png';
 
+    const builtSpecs = buildSpecsRecord(formData);
     const productPayload = {
       name: formData.name.trim(),
-      description: formData.description.trim() || `${formData.name.trim()} - genuine verified equipment with standard OEM manufacturer warranty.`,
+      brand: formData.brand?.trim() || undefined,
+      description: formData.description.trim() || `${formData.name.trim()} - verified product listed on GROVE.`,
       category: formData.category,
       subcategory: formData.subcategory,
-      price: Number(formData.sellingPrice),
-      mrp: Number(formData.mrpPrice || formData.sellingPrice),
-      originalPrice: Number(formData.mrpPrice || formData.sellingPrice),
-      discount: discountPercent,
+      price: variantSummary.price,
+      mrp: variantSummary.mrp,
+      originalPrice: variantSummary.mrp,
+      discount: variantSummary.discount,
       gstRate: Number(formData.gstRate) || 18,
       sku: formData.sku.trim().toUpperCase(),
-      stock: Number(formData.stock) || 0,
+      stock: variantSummary.stock,
       threshold: Number(formData.threshold) || 10,
       status: publishStatus === 'draft' ? 'Draft' : 'Active',
-      specs: {
-        material: formData.material || 'Commercial Grade',
-        pipeSize: formData.pipeSize || 'Standard Specification',
-        flowRate: formData.flowRate || 'Standard Rating'
+      isAcceptingOrders: formData.isAcceptingOrders !== false,
+      highlights: Array.isArray(formData.highlights) ? formData.highlights.filter(Boolean) : [],
+      variants: normalizeVariantsForPayload(
+        formData.variants,
+        formData.sellingPrice,
+        formData.mrpPrice,
+        formData.stock
+      ),
+      warranty: formData.hasWarranty ? (formData.warranty || '').trim() : '',
+      deliveryInfo: {
+        standardDays: (formData.deliveryDays || '3 - 5 Business Days').trim(),
+        dispatchTime: (formData.dispatchTime || 'Dispatched within 24 Hours').trim(),
+        shippingFee: (formData.shippingFee || 'FREE Delivery').trim()
       },
+      specs: builtSpecs,
+      specifications: builtSpecs,
       returnPolicy: {
         returnType: (formData.allowedReturnTypes?.includes('NO_RETURN') ? 'NO_RETURN' : formData.allowedReturnTypes?.[0]) || formData.returnType || 'RETURN_AND_REFUND',
         allowedReturnTypes: formData.allowedReturnTypes?.length ? formData.allowedReturnTypes : [formData.returnType || 'RETURN_AND_REFUND'],
@@ -369,8 +505,7 @@ export default function AddProduct() {
       await addDealerProduct(productPayload, getActiveDealerId());
       navigate('/dealer/products');
     } catch (err) {
-      console.warn('Backend product creation notice:', err.message);
-      navigate('/dealer/products');
+      setSaveError(err?.data?.message || err?.message || 'Failed to save product. Please check your details and try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -384,6 +519,13 @@ export default function AddProduct() {
           <div className="fixed top-20 right-6 z-50 bg-[#012D1D] text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 text-xs font-semibold animate-fade-in border border-[#AEEECB]/40">
             <Sparkles className="w-4 h-4 text-[#AEEECB]" />
             <span>Test product fields autofilled for {formData.category}!</span>
+          </div>
+        )}
+
+        {saveError && (
+          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{saveError}</span>
           </div>
         )}
 
@@ -529,7 +671,7 @@ export default function AddProduct() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png, image/jpeg, image/webp"
+                accept="image/*"
                 multiple
                 onChange={handleFileChange}
                 className="hidden"
@@ -558,21 +700,75 @@ export default function AddProduct() {
                 </div>
               </div>
 
+              {/* Add Photo by Image URL / Link */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-[#151D18] block">
+                  Or Add Photo by Image Link (URL)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={imageUrlInput}
+                    onChange={(e) => {
+                      setImageUrlInput(e.target.value);
+                      if (imageUrlError) setImageUrlError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddImageUrl();
+                      }
+                    }}
+                    placeholder="https://example.com/product-photo.jpg"
+                    className="flex-1 h-10 px-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-xs sm:text-sm text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E]"
+                  />
+                  <button
+                    type="button"
+                    disabled={isCheckingImageUrl}
+                    onClick={handleAddImageUrl}
+                    className="px-4 h-10 rounded-xl bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold cursor-pointer shrink-0 transition-colors disabled:opacity-60"
+                  >
+                    {isCheckingImageUrl ? 'Checking...' : 'Add Link'}
+                  </button>
+                </div>
+                {imageUrlError && (
+                  <p className="text-[11px] text-red-600 font-medium">{imageUrlError}</p>
+                )}
+              </div>
+
               {/* Uploaded Previews */}
               <div className="grid grid-cols-3 gap-3 pt-1">
                 {formData.images.map((img, idx) => (
                   <div key={idx} className="relative group rounded-xl overflow-hidden bg-neutral-100 border border-[#C1C8C2]/40 aspect-square">
-                    <img 
-                      src={img} 
-                      alt={`Preview ${idx}`} 
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
+                    {failedPreviewUrls[img] ? (
+                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-rose-50 text-rose-700 text-[10px] font-semibold">
+                        <span>Image link failed to load</span>
+                      </div>
+                    ) : (
+                      <img
+                        src={img}
+                        alt={`Preview ${idx}`}
+                        referrerPolicy="no-referrer"
+                        onError={() => setFailedPreviewUrls((prev) => ({ ...prev, [img]: true }))}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    )}
                     {idx === 0 && (
                       <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-[#012D1D] text-white text-[9px] font-bold uppercase tracking-wider">
                         Primary
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-[#012D1D]/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                    <div className="absolute inset-0 bg-[#012D1D]/45 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5">
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetPrimaryImage(idx)}
+                          className="px-2 py-1 rounded-lg bg-white text-[#012D1D] hover:bg-[#EDF6ED] text-[10px] font-bold shadow-sm cursor-pointer"
+                          title="Make primary photo"
+                        >
+                          Primary
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleRemoveImage(idx)}
@@ -643,56 +839,10 @@ export default function AddProduct() {
                 </div>
               </div>
 
-              {/* Technical Specifications Accordion */}
-              <div className="rounded-xl bg-[#EDF6ED]/70 border border-[#C1C8C2]/40 p-4">
-                <button
-                  type="button"
-                  onClick={() => setSpecsOpen(!specsOpen)}
-                  className="w-full flex items-center justify-between text-left cursor-pointer"
-                >
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#2C694E]" />
-                    <span className="text-xs font-bold text-[#151D18]">Technical Specifications</span>
-                    <span className="text-[10px] font-semibold bg-[#AEEECB] text-[#0E5138] px-2 py-0.5 rounded-full">
-                      3 Configured
-                    </span>
-                  </div>
-                  {specsOpen ? <ChevronUp className="w-4 h-4 text-[#717973]" /> : <ChevronDown className="w-4 h-4 text-[#717973]" />}
-                </button>
-
-                {specsOpen && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 mt-3 border-t border-[#C1C8C2]/40">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[11px] font-semibold text-[#151D18]">Material</label>
-                      <input
-                        type="text"
-                        value={formData.material}
-                        onChange={(e) => setFormData({ ...formData, material: e.target.value })}
-                        className="h-9 px-2.5 rounded-lg bg-white border border-[#C1C8C2]/40 text-xs text-[#151D18] focus:outline-none focus:border-[#2C694E]"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[11px] font-semibold text-[#151D18]">Pipe Size</label>
-                      <input
-                        type="text"
-                        value={formData.pipeSize}
-                        onChange={(e) => setFormData({ ...formData, pipeSize: e.target.value })}
-                        className="h-9 px-2.5 rounded-lg bg-white border border-[#C1C8C2]/40 text-xs text-[#151D18] focus:outline-none focus:border-[#2C694E]"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[11px] font-semibold text-[#151D18]">Flow Rate</label>
-                      <input
-                        type="text"
-                        value={formData.flowRate}
-                        onChange={(e) => setFormData({ ...formData, flowRate: e.target.value })}
-                        className="h-9 px-2.5 rounded-lg bg-white border border-[#C1C8C2]/40 text-xs text-[#151D18] focus:outline-none focus:border-[#2C694E]"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
             </section>
+
+            {/* Flipkart-Style Brand, Variants, Highlights, Specs, Delivery Period & Optional Warranty */}
+            <DealerProductExtraSections formData={formData} setFormData={setFormData} showOrderControl={false} />
 
             {/* d. Pricing & Tax */}
             <section className="bg-white border border-[#C1C8C2]/40 rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col gap-4">
@@ -701,50 +851,67 @@ export default function AddProduct() {
                   <span className="w-2 h-2 rounded-full bg-[#2C694E]" />
                   <h2 className="text-sm font-bold text-[#151D18]">Pricing &amp; Tax</h2>
                 </div>
-                <span className="text-[11px] font-bold text-[#2C694E]">INR (₹)</span>
+                <span className="text-[11px] font-bold text-[#2C694E]">
+                  {variantSummary.hasVariants ? `Priced by Variants (${variantSummary.defaultLabel})` : 'INR (₹)'}
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="selling-price" className="text-xs font-semibold text-[#151D18]">
-                    Selling Price (₹) <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#717973]">₹</span>
-                    <input
-                      id="selling-price"
-                      type="number"
-                      value={formData.sellingPrice}
-                      onChange={(e) => setFormData({ ...formData, sellingPrice: e.target.value })}
-                      className="w-full h-11 pl-8 pr-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-sm font-bold text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E]"
-                    />
+              {variantSummary.hasVariants ? (
+                <div className="p-4 rounded-xl bg-[#EDF6ED] border border-[#2C694E]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#012D1D]">
+                      Pricing &amp; Stock are driven by your {formData.variants.length} Variants above
+                    </p>
+                    <p className="text-[11px] text-[#2C694E] mt-0.5">
+                      Default Variant ({variantSummary.defaultLabel}): <strong>₹{variantSummary.price.toLocaleString('en-IN')}</strong>
+                      {variantSummary.mrp > variantSummary.price ? ` (MRP ₹${variantSummary.mrp.toLocaleString('en-IN')}, -${variantSummary.discount}% OFF)` : ''} • Total Stock: <strong>{variantSummary.stock} units</strong>
+                    </p>
+                  </div>
+                  {errors.sellingPrice && <p className="text-xs text-red-600 font-semibold">{errors.sellingPrice}</p>}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="selling-price" className="text-xs font-semibold text-[#151D18]">
+                      Selling Price (₹) <span className="text-red-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#717973]">₹</span>
+                      <input
+                        id="selling-price"
+                        type="number"
+                        value={formData.sellingPrice}
+                        onChange={(e) => setFormData({ ...formData, sellingPrice: e.target.value })}
+                        className="w-full h-11 pl-8 pr-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-sm font-bold text-[#151D18] focus:outline-none focus:bg-white focus:border-[#2C694E]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="mrp-price" className="text-xs font-semibold text-[#151D18]">
+                      MRP / List Price (₹)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#717973]">₹</span>
+                      <input
+                        id="mrp-price"
+                        type="number"
+                        value={formData.mrpPrice}
+                        onChange={(e) => setFormData({ ...formData, mrpPrice: e.target.value })}
+                        className="w-full h-11 pl-8 pr-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-sm font-medium text-[#717973] focus:outline-none focus:bg-white focus:border-[#2C694E]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Discount Badge */}
+                  <div className="h-11 flex items-center px-4 rounded-xl bg-[#AEEECB]/40 border border-[#C1C8C2]/40 justify-between">
+                    <span className="text-xs font-semibold text-[#0E5138]">Discount:</span>
+                    <span className="font-bold text-xs text-[#2C694E] bg-white px-2.5 py-0.5 rounded-full shadow-2xs">
+                      {discountPercent > 0 ? `-${discountPercent}% OFF` : '0% (At MRP)'}
+                    </span>
                   </div>
                 </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="mrp-price" className="text-xs font-semibold text-[#151D18]">
-                    MRP / List Price (₹)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#717973]">₹</span>
-                    <input
-                      id="mrp-price"
-                      type="number"
-                      value={formData.mrpPrice}
-                      onChange={(e) => setFormData({ ...formData, mrpPrice: e.target.value })}
-                      className="w-full h-11 pl-8 pr-3 rounded-xl bg-[#EDF6ED] border border-[#C1C8C2]/40 text-sm font-medium text-[#717973] focus:outline-none focus:bg-white focus:border-[#2C694E]"
-                    />
-                  </div>
-                </div>
-
-                {/* Discount Badge */}
-                <div className="h-11 flex items-center px-4 rounded-xl bg-[#AEEECB]/40 border border-[#C1C8C2]/40 justify-between">
-                  <span className="text-xs font-semibold text-[#0E5138]">Discount:</span>
-                  <span className="font-bold text-xs text-[#2C694E] bg-white px-2.5 py-0.5 rounded-full shadow-2xs">
-                    {discountPercent > 0 ? `-${discountPercent}% OFF` : '0% (At MRP)'}
-                  </span>
-                </div>
-              </div>
+              )}
 
               {/* GST Rate */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#EDF6ED] border border-[#C1C8C2]/40 p-4 rounded-xl">

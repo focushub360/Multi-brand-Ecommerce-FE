@@ -7,7 +7,8 @@ import ProductImageGallery from '../components/agriculture/details/ProductImageG
 import ProductInfoColumn from '../components/agriculture/details/ProductInfoColumn';
 import ProductPurchasePanel from '../components/agriculture/details/ProductPurchasePanel';
 import ProductSpecsAndReviewsTabs from '../components/agriculture/details/ProductSpecsAndReviewsTabs';
-import AgricultureProductCard from '../components/agriculture/AgricultureProductCard';
+import ProductCard from '../components/ProductCard';
+import { resolveBuiltInCategoryKey } from '../utils/categoryRouting';
 import { useWishlist } from '../hooks/useWishlist';
 import { useCart } from '../hooks/useCart';
 import { isCustomerAuthenticated, setPendingAction } from '../utils/auth';
@@ -35,6 +36,7 @@ export default function ProductDetailPage() {
   const [liveProduct, setLiveProduct] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [catalogPool, setCatalogPool] = useState([]);
+  const [selectedVariantLabel, setSelectedVariantLabel] = useState('');
   const reviewsRef = useRef(null);
 
   // Fetch live product from MongoDB by ID or Slug
@@ -49,19 +51,41 @@ export default function ProductDetailPage() {
 
     productsApi.getByIdOrSlug(productId)
       .then((serverProd) => {
-        if (mounted && serverProd) {
-          const normalized = {
-            ...serverProd,
-            id: serverProd.id || serverProd._id,
-            originalPrice: serverProd.originalPrice || serverProd.mrp || serverProd.price,
-            category: serverProd.subcategory || serverProd.categoryName || 'General',
-            inStock: (serverProd.stock !== undefined ? serverProd.stock > 0 : true) && serverProd.inStock !== false,
-            seller: serverProd.seller || { name: serverProd.dealer?.businessName || serverProd.dealerName || 'GROVE Authorized Dealer' },
-            returnPolicy: serverProd.returnPolicy,
-            images: serverProd.images?.length > 0 ? serverProd.images : [serverProd.image]
-          };
-          setLiveProduct(normalized);
-        }
+        if (!mounted || !serverProd) return;
+        const normalized = {
+          ...serverProd,
+          id: serverProd.id || serverProd._id,
+          categoryName: serverProd.categoryName || (typeof serverProd.category === 'object' ? serverProd.category?.name : serverProd.category) || 'General',
+          originalPrice: serverProd.originalPrice || serverProd.mrp || serverProd.price,
+          category: serverProd.subcategory || serverProd.categoryName || 'General',
+          inStock: (serverProd.stock !== undefined ? serverProd.stock > 0 : true) && serverProd.inStock !== false,
+          seller: serverProd.seller || { name: serverProd.dealer?.businessName || serverProd.dealerName || 'GROVE Authorized Dealer' },
+          returnPolicy: serverProd.returnPolicy,
+          images: serverProd.images?.length > 0 ? serverProd.images : [serverProd.image]
+        };
+        setLiveProduct(normalized);
+
+        const targetCat = normalized.categoryName;
+        const queryParams = targetCat && targetCat !== 'General'
+          ? { category: targetCat, limit: 20 }
+          : { limit: 40 };
+
+        productsApi.getAll(queryParams)
+          .then((res) => {
+            if (!mounted) return;
+            const prods = res?.products || (Array.isArray(res) ? res : []);
+            setCatalogPool(prods.map((p) => ({
+              ...p,
+              id: p.id || p._id,
+              categoryName: p.categoryName || (typeof p.category === 'object' ? p.category?.name : p.category) || 'General',
+              originalPrice: p.originalPrice || p.mrp || p.price,
+              category: p.subcategory || p.categoryName || 'General',
+              inStock: (p.stock !== undefined ? p.stock > 0 : true) && p.inStock !== false,
+              seller: p.seller || { name: p.dealer?.businessName || p.dealerName || 'GROVE Authorized Dealer' },
+              images: p.images?.length > 0 ? p.images : [p.image]
+            })));
+          })
+          .catch(() => {});
       })
       .catch((err) => {
         console.warn('Backend product detail fetch warning:', err.message);
@@ -69,22 +93,6 @@ export default function ProductDetailPage() {
       .finally(() => {
         if (mounted) setIsLoading(false);
       });
-
-    productsApi.getAll({ limit: 40 })
-      .then((res) => {
-        if (!mounted) return;
-        const prods = res?.products || (Array.isArray(res) ? res : []);
-        setCatalogPool(prods.map((p) => ({
-          ...p,
-          id: p.id || p._id,
-          originalPrice: p.originalPrice || p.mrp || p.price,
-          category: p.subcategory || p.categoryName || 'General',
-          inStock: (p.stock !== undefined ? p.stock > 0 : true) && p.inStock !== false,
-          seller: p.seller || { name: p.dealer?.businessName || p.dealerName || 'GROVE Authorized Dealer' },
-          images: p.images?.length > 0 ? p.images : [p.image]
-        })));
-      })
-      .catch(() => {});
 
     return () => {
       mounted = false;
@@ -103,24 +111,33 @@ export default function ProductDetailPage() {
       };
     }
 
-    const cat = String(product.category || '').toLowerCase();
+    const catSource = String(product.categoryName || product.category || '');
     const pid = String(product.id || '').toLowerCase();
+    const catKey =
+      resolveBuiltInCategoryKey(catSource) ||
+      (pid.startsWith('el-')
+        ? 'electronics'
+        : pid.startsWith('au-')
+        ? 'automotive'
+        : pid.startsWith('gr-')
+        ? 'groceries'
+        : 'agriculture');
 
-    if (cat.includes('electr') || pid.startsWith('el-')) {
+    if (catKey === 'electronics') {
       return {
         name: 'Electronics & Gadgets',
         url: '/electronics',
         hubName: 'Electronics Hub'
       };
     }
-    if (cat.includes('auto') || pid.startsWith('au-')) {
+    if (catKey === 'automotive') {
       return {
         name: 'Automotive & Spare Parts',
         url: '/automotive',
         hubName: 'Automotive Hub'
       };
     }
-    if (cat.includes('grocer') || pid.startsWith('gr-')) {
+    if (catKey === 'groceries') {
       return {
         name: 'Groceries',
         url: '/groceries',
@@ -158,21 +175,23 @@ export default function ProductDetailPage() {
     }
   }, [product, categoryContext]);
 
-  // 4. Related Products (Same category, excluding current product)
+  // 4. Related Products (Strictly same category, excluding current product)
   const relatedProducts = useMemo(() => {
     if (!product) return [];
-    const cat = String(product.category || '').toLowerCase();
     const pid = String(product.id || '').toLowerCase();
+    const targetKey = resolveBuiltInCategoryKey(product.categoryName || product.category || '');
+    const targetName = String(product.categoryName || '').toLowerCase();
 
-    const matches = catalogPool.filter(
-      (p) => String(p.id).toLowerCase() !== pid &&
-        ((p.category && String(p.category).toLowerCase().includes(cat)) ||
-         (cat.includes('electr') && (p.category || '').toLowerCase().includes('electr')) ||
-         (cat.includes('auto') && (p.category || '').toLowerCase().includes('auto')) ||
-         (cat.includes('agri') && (p.category || '').toLowerCase().includes('agri')))
-    );
+    const matches = catalogPool.filter((p) => {
+      if (String(p.id).toLowerCase() === pid) return false;
+      const pKey = resolveBuiltInCategoryKey(p.categoryName || p.category || '');
+      const pName = String(p.categoryName || '').toLowerCase();
+      if (targetKey && pKey) return pKey === targetKey;
+      if (targetName && pName) return pName === targetName;
+      return false;
+    });
 
-    return (matches.length > 0 ? matches : catalogPool.filter((p) => String(p.id).toLowerCase() !== pid)).slice(0, 4);
+    return matches.slice(0, 4);
   }, [product, catalogPool]);
 
   // 5. Recently Viewed Products (excluding current product)
@@ -191,6 +210,30 @@ export default function ProductDetailPage() {
     }
   }, [product, catalogPool]);
 
+  const activeProduct = useMemo(() => {
+    if (!product) return null;
+    const variants = Array.isArray(product.variants) ? product.variants : [];
+    if (variants.length === 0) return product;
+    const matched =
+      (selectedVariantLabel && variants.find((v) => v.label === selectedVariantLabel)) ||
+      variants.find((v) => v.isDefault) ||
+      variants[0];
+    const vPrice = Number(matched.price ?? product.price);
+    const vMrp = Number(matched.mrp ?? product.mrp ?? vPrice);
+    const vStock = Number(matched.stock ?? product.stock ?? 0);
+    return {
+      ...product,
+      variantLabel: matched.label,
+      price: vPrice,
+      originalPrice: vMrp,
+      savings: vMrp > vPrice ? vMrp - vPrice : 0,
+      discount: vMrp > vPrice ? `${Math.round(((vMrp - vPrice) / vMrp) * 100)}% OFF` : product.discount,
+      stock: vStock,
+      stockStatus: vStock <= 0 ? 'Out of Stock' : vStock <= 10 ? 'Limited Stock' : 'In Stock',
+      inStock: vStock > 0
+    };
+  }, [product, selectedVariantLabel]);
+
   // Handler for Back navigation with fallback to category catalogue
   const handleBack = () => {
     goBackOrFallback(navigate, categoryContext.url);
@@ -205,7 +248,7 @@ export default function ProductDetailPage() {
 
   // Handler for Buy Now (fast-track checkout without adding to cart)
   const handleBuyNow = (prod, quantity) => {
-    if (Number(prod?.stock) <= 0 || prod?.stockStatus === 'Out of Stock' || prod?.status === 'Draft' || prod?.inStock === false) return;
+    if (prod?.isAcceptingOrders === false || Number(prod?.stock) <= 0 || prod?.stockStatus === 'Out of Stock' || prod?.status === 'Draft' || prod?.inStock === false) return;
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
     if (!isCustomerAuthenticated()) {
       setPendingAction({
@@ -342,21 +385,23 @@ export default function ProductDetailPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
             {/* Left Column: Image Gallery */}
             <div className="lg:col-span-5 w-full">
-              <ProductImageGallery product={product} />
+              <ProductImageGallery product={activeProduct} />
             </div>
 
             {/* Middle Column: Product Information */}
             <div className="lg:col-span-4 w-full">
               <ProductInfoColumn 
-                product={product} 
-                onJumpToReviews={handleJumpToReviews} 
+                product={activeProduct} 
+                onJumpToReviews={handleJumpToReviews}
+                selectedVariantLabel={activeProduct?.variantLabel || ''}
+                onSelectVariant={setSelectedVariantLabel}
               />
             </div>
 
             {/* Right Column: Sticky Purchase Panel */}
             <div className="lg:col-span-3 w-full lg:sticky lg:top-20 lg:self-start">
               <ProductPurchasePanel
-                product={product}
+                product={activeProduct}
                 isWishlisted={isWishlisted(product.id)}
                 onToggleWishlist={toggleWishlist}
                 onAddToCart={addToCart}
@@ -402,24 +447,7 @@ export default function ProductDetailPage() {
 
               <div className="grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
                 {relatedProducts.map((p) => (
-                  <AgricultureProductCard
-                    key={p.id}
-                    product={p}
-                    isWishlisted={wishlist.includes(p.id)}
-                    onToggleWishlist={toggleWishlist}
-                    onViewDetails={() => {
-                      const pCat = String(p.categoryName || p.category || '').toLowerCase();
-                      const pathPrefix = pCat.includes('electr') || String(p.id).startsWith('el-')
-                        ? '/electronics'
-                        : pCat.includes('auto') || String(p.id).startsWith('au-')
-                        ? '/automotive'
-                        : pCat.includes('grocer') || String(p.id).startsWith('gr-')
-                        ? '/groceries'
-                        : '/agriculture';
-                      navigate(`${pathPrefix}/product/${p.id}`);
-                    }}
-                    onAddToCart={addToCart}
-                  />
+                  <ProductCard key={p.id} product={p} />
                 ))}
               </div>
             </section>
@@ -438,24 +466,7 @@ export default function ProductDetailPage() {
 
               <div className="grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
                 {recentlyViewedProducts.map((p) => (
-                  <AgricultureProductCard
-                    key={p.id}
-                    product={p}
-                    isWishlisted={wishlist.includes(p.id)}
-                    onToggleWishlist={toggleWishlist}
-                    onViewDetails={() => {
-                      const pCat = String(p.categoryName || p.category || '').toLowerCase();
-                      const pathPrefix = pCat.includes('electr') || String(p.id).startsWith('el-')
-                        ? '/electronics'
-                        : pCat.includes('auto') || String(p.id).startsWith('au-')
-                        ? '/automotive'
-                        : pCat.includes('grocer') || String(p.id).startsWith('gr-')
-                        ? '/groceries'
-                        : '/agriculture';
-                      navigate(`${pathPrefix}/product/${p.id}`);
-                    }}
-                    onAddToCart={addToCart}
-                  />
+                  <ProductCard key={p.id} product={p} />
                 ))}
               </div>
             </section>
@@ -465,9 +476,10 @@ export default function ProductDetailPage() {
 
       {/* Floating Cart Indicator */}
       {totalCartCount > 0 && (
-        <aside 
-          aria-label="Shopping Cart Summary"
-          className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 bg-[#081C15] text-white rounded-full pl-3.5 sm:pl-4 pr-4 sm:pr-5 py-2 sm:py-2.5 shadow-2xl border border-[#52B788]/40 flex items-center gap-2.5 sm:gap-3 animate-in slide-in-from-bottom-4 duration-300 select-none"
+        <Link
+          to="/cart"
+          aria-label="View Shopping Cart"
+          className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 bg-[#081C15] hover:bg-[#1B4332] active:scale-95 transition-all text-white rounded-full pl-3.5 sm:pl-4 pr-4 sm:pr-5 py-2 sm:py-2.5 shadow-2xl border border-[#52B788]/40 flex items-center gap-2.5 sm:gap-3 animate-in slide-in-from-bottom-4 duration-300 select-none cursor-pointer"
         >
           <div className="relative">
             <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 text-[#52B788]" />
@@ -478,7 +490,7 @@ export default function ProductDetailPage() {
           <span className="text-[11px] sm:text-xs font-bold">
             {totalCartCount} {totalCartCount === 1 ? 'item' : 'items'} in cart
           </span>
-        </aside>
+        </Link>
       )}
 
       {/* Toast Notification when item added to cart */}

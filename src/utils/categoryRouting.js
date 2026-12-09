@@ -130,3 +130,45 @@ export function mergeSubcategoryCards(presetItems = [], liveSubcategories = [], 
     };
   });
 }
+
+export const CATEGORY_CARD_THEMES = {
+  agriculture: {
+    bg: '#EDF0D9',
+    border: '#D5DDB5',
+    titleColor: '#0A3325',
+    accentBg: '#0A3325',
+    pillBg: '#DCE3C2',
+    pillText: '#183B20',
+  },
+  automotive: {
+    bg: '#F9E4E1',
+    border: '#EFC9C4',
+    titleColor: '#3D1412',
+    accentBg: '#C23631',
+    pillBg: '#F2CDC7',
+    pillText: '#A82420',
+  },
+  electronics: {
+    bg: '#F5F2EC',
+    border: '#E3DDD0',
+    titleColor: '#141414',
+    accentBg: '#171717',
+    pillBg: '#E8E2D6',
+    pillText: '#333333',
+  },
+  groceries: {
+    bg: '#FEF3E2',
+    border: '#F5DDB6',
+    titleColor: '#78350F',
+    accentBg: '#C26D00',
+    pillBg: '#FDE68A',
+    pillText: '#78350F',
+  },
+};
+
+export function getCategoryCardTheme(valueOrKey) {
+  const key = CATEGORY_CARD_THEMES[valueOrKey]
+    ? valueOrKey
+    : resolveBuiltInCategoryKey(valueOrKey) || 'agriculture';
+  return CATEGORY_CARD_THEMES[key] || CATEGORY_CARD_THEMES.agriculture;
+}

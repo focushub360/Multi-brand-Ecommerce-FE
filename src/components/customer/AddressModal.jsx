@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, MapPin, Building, Home, Briefcase, Check } from 'lucide-react';
-import { INDIAN_STATES, addCustomerAddress, updateCustomerAddress, validateAddress } from '../../services/addressService';
+import { X, MapPin, Building, Home, Briefcase, Check, LocateFixed, Loader2 } from 'lucide-react';
+import { INDIAN_STATES, addCustomerAddress, updateCustomerAddress, validateAddress, getLiveLocationDetails, matchIndianState } from '../../services/addressService';
+import { getStoredCustomer } from '../../utils/auth';
+import { getStoredUserLocation, saveUserLocation } from '../../utils/locationStorage';
+import { addressesApi } from '../../services/apiClient';
 
 export default function AddressModal({ isOpen, onClose, onSaved, initialData = null, customerId }) {
   const [formData, setFormData] = useState({
@@ -13,17 +16,21 @@ export default function AddressModal({ isOpen, onClose, onSaved, initialData = n
     city: '',
     state: '',
     type: 'Home',
-    isDefault: false
+    isDefault: false,
+    coordinates: null
   });
 
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locationNote, setLocationNote] = useState('');
   const [generalError, setGeneralError] = useState('');
 
   const isEditMode = Boolean(initialData && initialData.id);
 
   useEffect(() => {
     if (isOpen) {
+      const customer = getStoredCustomer();
       if (initialData) {
         setFormData({
           name: initialData.name || '',
@@ -35,24 +42,55 @@ export default function AddressModal({ isOpen, onClose, onSaved, initialData = n
           city: initialData.city || '',
           state: initialData.state || '',
           type: initialData.type || 'Home',
-          isDefault: Boolean(initialData.isDefault)
+          isDefault: Boolean(initialData.isDefault),
+          coordinates: initialData.coordinates || null
         });
       } else {
+        const storedLoc = getStoredUserLocation();
         setFormData({
-          name: '',
-          mobile: '',
-          pincode: '',
-          house: '',
-          street: '',
-          landmark: '',
-          city: '',
-          state: 'Maharashtra',
+          name: customer?.name || '',
+          mobile: customer?.mobile || customer?.phone || '',
+          pincode: storedLoc?.pincode || '',
+          house: storedLoc?.house || '',
+          street: storedLoc?.street || '',
+          landmark: storedLoc?.landmark || '',
+          city: storedLoc?.city || '',
+          state: storedLoc?.state || '',
           type: 'Home',
-          isDefault: false
+          isDefault: false,
+          coordinates: storedLoc ? { lat: storedLoc.lat, lng: storedLoc.lng } : null
         });
+        setErrors({});
+        setGeneralError('');
+        setLocationNote(storedLoc?.label ? `Filled from your shared GPS location: ${storedLoc.label}` : '');
+
+        if (storedLoc && !storedLoc.street) {
+          addressesApi.reverseGeocode(storedLoc.lat, storedLoc.lng)
+            .then((res) => {
+              const data = res?.data || res;
+              if (!data) return;
+              const updated = saveUserLocation({ ...data, lat: storedLoc.lat, lng: storedLoc.lng });
+              setFormData((prev) => ({
+                ...prev,
+                pincode: data.pincode || prev.pincode,
+                house: data.house || prev.house,
+                street: data.street || prev.street,
+                landmark: data.landmark || prev.landmark,
+                city: data.city || prev.city,
+                state: matchIndianState(data.state) || prev.state,
+                coordinates: { lat: storedLoc.lat, lng: storedLoc.lng }
+              }));
+              if (updated?.label) {
+                setLocationNote(`Filled from your shared GPS location: ${updated.label}`);
+              }
+            })
+            .catch(() => {});
+        }
+        return;
       }
       setErrors({});
       setGeneralError('');
+      setLocationNote('');
     }
   }, [isOpen, initialData]);
 
@@ -98,7 +136,48 @@ export default function AddressModal({ isOpen, onClose, onSaved, initialData = n
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleUseLiveLocation = async () => {
+    setLocating(true);
+    setGeneralError('');
+    setLocationNote('');
+    try {
+      const live = await getLiveLocationDetails();
+      const customer = getStoredCustomer();
+      setFormData((prev) => ({
+        ...prev,
+        name: prev.name || customer?.name || '',
+        mobile: prev.mobile || customer?.mobile || customer?.phone || '',
+        pincode: live.pincode || prev.pincode,
+        city: live.city || prev.city,
+        state: live.state || prev.state,
+        house: live.house || prev.house,
+        street: live.street || prev.street,
+        landmark: live.landmark || prev.landmark,
+        coordinates: { lat: live.lat, lng: live.lng }
+      }));
+      setErrors((prev) => {
+        const next = { ...prev };
+        if (live.pincode) delete next.pincode;
+        if (live.city) delete next.city;
+        if (live.state) delete next.state;
+        if (live.house) delete next.house;
+        if (live.street) delete next.street;
+        return next;
+      });
+      saveUserLocation(live);
+      setLocationNote(
+        live.label
+          ? `Live location detected: ${live.label}`
+          : 'Live GPS coordinates captured.'
+      );
+    } catch (err) {
+      setGeneralError(err.message || 'Unable to detect your current location.');
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setGeneralError('');
 
@@ -112,9 +191,9 @@ export default function AddressModal({ isOpen, onClose, onSaved, initialData = n
     try {
       let res;
       if (isEditMode) {
-        res = updateCustomerAddress(customerId, initialData.id, formData);
+        res = await updateCustomerAddress(customerId, initialData.id, formData);
       } else {
-        res = addCustomerAddress(customerId, formData);
+        res = await addCustomerAddress(customerId, formData);
       }
 
       if (res.success) {
@@ -170,6 +249,41 @@ export default function AddressModal({ isOpen, onClose, onSaved, initialData = n
               {generalError}
             </div>
           )}
+
+          {/* One-Click Live Location Auto-Fill */}
+          <div className="p-3.5 rounded-xl bg-[#E9F3ED] border border-[#c4e3cf] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#012D1D] text-white flex items-center justify-center flex-shrink-0">
+                <LocateFixed className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#012D1D]">
+                  Fill Address in One Click
+                </p>
+                <p className="text-[11px] text-[#1B4332]">
+                  {locationNote || 'Auto-detect city, state, PIN code, and street from your live GPS location'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleUseLiveLocation}
+              disabled={locating}
+              className="px-3.5 py-2 rounded-lg bg-[#012D1D] hover:bg-[#1B4332] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 flex-shrink-0"
+            >
+              {locating ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Detecting...</span>
+                </>
+              ) : (
+                <>
+                  <LocateFixed className="w-3.5 h-3.5" />
+                  <span>Use Live Location</span>
+                </>
+              )}
+            </button>
+          </div>
 
           {/* Row 1: Name and Mobile */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

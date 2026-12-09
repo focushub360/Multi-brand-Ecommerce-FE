@@ -32,7 +32,9 @@ export default function AddressesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAddress, setEditingAddress] = useState(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  const [updatingId, setUpdatingId] = useState(null);
   const [feedback, setFeedback] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadAddresses = () => {
     if (!customer?.id) return;
@@ -53,21 +55,41 @@ export default function AddressesPage() {
   }, [customer?.id]);
 
   const showToast = (msg) => {
+    setErrorMsg('');
     setFeedback(msg);
     setTimeout(() => setFeedback(''), 3000);
   };
 
-  const handleSetDefault = (addressId) => {
-    if (!customer?.id) return;
-    setDefaultAddress(customer.id, addressId);
-    showToast('Default delivery address updated.');
+  const handleSetDefault = async (addressId) => {
+    if (!customer?.id || updatingId) return;
+    setUpdatingId(addressId);
+    setErrorMsg('');
+    try {
+      await setDefaultAddress(customer.id, addressId);
+      loadAddresses();
+      showToast('Default delivery address updated.');
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to update default delivery address.');
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
-  const handleDelete = (addressId) => {
-    if (!customer?.id) return;
-    deleteCustomerAddress(customer.id, addressId);
-    setDeleteConfirmId(null);
-    showToast('Address removed successfully.');
+  const handleDelete = async (addressId) => {
+    if (!customer?.id || updatingId) return;
+    setUpdatingId(addressId);
+    setErrorMsg('');
+    try {
+      await deleteCustomerAddress(customer.id, addressId);
+      setDeleteConfirmId(null);
+      loadAddresses();
+      showToast('Address removed successfully.');
+    } catch (err) {
+      setDeleteConfirmId(null);
+      setErrorMsg(err?.message || 'Failed to remove address.');
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   const getTypeIcon = (type) => {
@@ -95,6 +117,13 @@ export default function AddressesPage() {
           <div className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium flex items-center gap-3 shadow-sm animate-fadeIn">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
             <span>{feedback}</span>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium flex items-center gap-3 shadow-sm animate-fadeIn">
+            <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
+            <span>{errorMsg}</span>
           </div>
         )}
 
@@ -167,85 +196,93 @@ export default function AddressesPage() {
             </button>
           </div>
         ) : (
-          <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="mt-7 flex flex-col gap-3.5 w-full">
             {addresses.map((addr) => (
               <div
                 key={addr.id}
-                className={`bg-white rounded-2xl border transition-all p-6 flex flex-col justify-between shadow-sm relative ${
+                className={`bg-white rounded-xl border transition-colors px-5 py-4 sm:px-6 sm:py-5 w-full flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm ${
                   addr.isDefault
-                    ? 'border-[#1B4332] ring-2 ring-[#1B4332]/20'
+                    ? 'border-[#1B4332] ring-1 ring-[#1B4332]/25'
                     : 'border-gray-200 hover:border-gray-300'
                 }`}
               >
-                <div>
-                  {/* Top Badges */}
-                  <div className="flex items-center justify-between mb-4">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700">
+                <div className="flex-1 min-w-0 max-w-2xl space-y-1.5">
+                  {/* Top Badges & Recipient Name */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-md bg-gray-100 text-gray-700">
                       {getTypeIcon(addr.type)}
                       <span>{addr.type || 'Home'}</span>
                     </span>
 
+                    <h3 className="text-base font-bold text-gray-900">
+                      {addr.name}
+                    </h3>
+
                     {addr.isDefault && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#E9F3ED] text-[#1B4332] border border-[#c4e3cf]">
-                        <Check className="w-3 h-3" /> Default Delivery
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E9F3ED] text-[#1B4332] border border-[#c4e3cf]">
+                        <Check className="w-3 h-3" /> Default
+                      </span>
+                    )}
+
+                    {Number.isFinite(Number(addr.coordinates?.lat)) &&
+                      Number.isFinite(Number(addr.coordinates?.lng)) && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <MapPin className="w-3 h-3" /> Live GPS
                       </span>
                     )}
                   </div>
 
-                  {/* Recipient Details */}
-                  <h3 className="text-base font-bold text-gray-900 mb-1">
-                    {addr.name}
-                  </h3>
-
-                  <div className="text-xs text-gray-600 space-y-1 leading-relaxed">
-                    <p>{addr.house}</p>
-                    <p>{addr.street}</p>
-                    {addr.landmark && (
-                      <p className="text-gray-500">Landmark: {addr.landmark}</p>
-                    )}
-                    <p className="font-semibold text-gray-800 pt-1">
-                      {addr.city}, {addr.state} – {addr.pincode}
+                  {/* Readable Two-Line Address Block */}
+                  <div className="text-sm text-gray-600 leading-snug space-y-0.5">
+                    <p className="text-gray-700">
+                      {addr.house}, {addr.street}
+                      {addr.landmark ? `, ${addr.landmark}` : ''}
                     </p>
-                    <p className="pt-2 text-gray-500">
-                      Mobile: <span className="font-medium text-gray-800">+91 {addr.mobile}</span>
+                    <p className="text-xs sm:text-[13px] text-gray-500">
+                      <span className="font-semibold text-gray-800">
+                        {addr.city}, {addr.state} {addr.pincode}
+                      </span>
+                      <span className="mx-2 text-gray-300">|</span>
+                      <span>
+                        Mobile: <span className="font-medium text-gray-800">+91 {addr.mobile}</span>
+                      </span>
                     </p>
                   </div>
                 </div>
 
-                {/* Actions Bar */}
-                <div className="pt-5 mt-5 border-t border-gray-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                {/* Right-Aligned Actions Bar */}
+                <div className="pt-3 md:pt-0 border-t md:border-t-0 border-gray-100 flex items-center gap-3 flex-shrink-0">
+                  {addresses.length > 1 && !addr.isDefault && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingAddress(addr);
-                        setModalOpen(true);
-                      }}
-                      className="px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold flex items-center gap-1 transition-colors"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                      <span>Edit</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setDeleteConfirmId(addr.id)}
-                      className="p-1.5 rounded-lg border border-gray-200 hover:border-red-200 hover:bg-red-50 text-gray-400 hover:text-red-600 transition-colors"
-                      title="Delete address"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {!addr.isDefault && (
-                    <button
-                      type="button"
+                      disabled={updatingId === addr.id}
                       onClick={() => handleSetDefault(addr.id)}
-                      className="text-xs font-bold text-[#1B4332] hover:underline"
+                      className="px-3 py-2 rounded-lg border border-[#c4e3cf] bg-[#E9F3ED] hover:bg-[#d8ebdf] text-xs font-bold text-[#1B4332] transition-colors disabled:opacity-60"
                     >
-                      Set as Default
+                      {updatingId === addr.id ? 'Updating...' : 'Set as Default'}
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingAddress(addr);
+                      setModalOpen(true);
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmId(addr.id)}
+                    className="p-2 rounded-lg border border-gray-200 hover:border-red-200 hover:bg-red-50 text-gray-400 hover:text-red-600 transition-colors"
+                    title="Delete address"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             ))}
